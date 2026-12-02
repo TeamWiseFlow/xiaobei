@@ -34,13 +34,25 @@
 
 ## 消息与媒体
 
+Awada 是面向外部客户的客服通道。框架的送达诊断、故障和模型切换通知只写运维日志，不作为客服回复发出；拦截在通道统一出口执行，覆盖入站回复、主动发送和框架恢复通知。
+
 对外回复默认拦截以 `⚠️ OpenClaw couldn't produce or deliver a reply.` 或 `⚠️ OpenClaw couldn't finish this reply.` 开头的框架故障提示，整条 payload（含附件）不发送。在 Gateway 的 `awada` 告警日志中记录 `openclaw_failure_reply_suppressed`、提示类型、账号及可用的关联 ID，不记录客户正文。普通业务回复和其他业务提示照常发送；客户再次发消息时由正常入站流程处理。
 
 模型回退及回退恢复提示同样不向客户发送：拦截原生 `isFallbackNotice` 标记的 payload，以及以 `↪️ Model Fallback:` / `↪️ Model Fallback cleared:` 开头的文本。运维日志记录 `openclaw_fallback_reply_suppressed` 和关联 ID，不记录配额、供应商错误原文或附件地址；正常回复与引用诊断文本照常发送。该过滤不改变模型回退和恢复本身的执行。
 
+框架的 `I couldn’t confirm whether my previous reply reached this chat, so I won’t resend it automatically. Please ask for any missing remainder.` 送达未确认通知也整条拦截，日志记为 `openclaw_pending_delivery_notice_suppressed`。保留原操作与送达状态供运维排查，不向客户补发通知或自动重发原回复。
+
 入站使用 OpenClaw 的 ingress 权限、持久队列、上下文构建、音频预转写、inbound turn 和回复管线。agent 获得标准 Sender、MessageSid、MediaPaths、MediaTypes 等字段。连续纯文本按账号、lane、聊天和发送者合并；控制命令、本地 slash、媒体消息不并入普通文本。
 
 插件内部统一处理结构化 @，在合并及命令识别前移除机器人称呼。仅因缺少 @ 而未触发回复的群消息进入同一套历史上下文窗口，下次触发时补充给 agent，不混入命令正文。`historyLimit` 默认沿用系统群聊设置（缺省 50、上限 200）。每个聊天保持顺序，单任务超过五分钟后按飞书规则释放后续消息；已运行的任务继续执行。
+
+回复只发送最终文本和附件，关闭分块流式发送。同一发送者在同一聊天中继续发来已获准处理的消息时，尚未提交的上一条回复停止外发；生成内容仍保留在 OpenClaw 原生会话上下文中，由下一轮结合新消息回复。账号、lane、聊天和发送者相互隔离，控制命令、被拒绝的消息和未触发回复的群消息不取消上一条回复。已提交的消息继续核对执行结果，不撤回或自动重发。
+
+回复提交后最多等待两分钟核对执行结果，只有 `succeeded` 才记录服务端执行成功。`queued`、`running`、`submitted` 超时仍属未确认，`unknown` 与 `failed` 同样写运维错误，保留操作 ID 供查收据。服务端成功回报与客户端实际记录冲突时须人工对账，不能仅凭重复查询同一张回执结案；先核对实际结果，再决定是否补发。
+
+等待执行结果时优先使用 WebSocket 的 `OPERATION_RESULT` 推送，事件可靠入库后立即通知等待任务。推送缺失时，首次等待两秒再用 HTTP 查询原操作，后续间隔逐步增加为 5、10、15 秒；Gateway 进程内同一 Relay origin/key 的所有回执查询共用最少两秒一次的预算，避免多聊天并行叠加。回执查询自身最多约 30 次/分钟，其他业务请求仍计入 Relay 总配额。结果缓存按服务地址、key、lane 和操作 ID 隔离，最多保留 2000 条、五分钟；显式结果查询仍重新核对原操作。
+
+HTTP 回执查询遇到 429 时，遵守 `Retry-After`（缺省退避五秒），在原总等待期限内继续接收推送和低频查询，不把一次查询限流直接视为原消息发送失败。此处理只等待或重查原操作，不自动重试发送、提交新操作或延长两分钟总期限。
 
 普通回复输出 assistant 文本；主动消息和附件使用与飞书相同的工具格式：
 
@@ -96,7 +108,7 @@ awada_api(action="events", eventType="SERVICE_EVENT", limit=20)
 
 写请求携带 `request_id`。Gateway 内持久化请求指纹和回执，重复的已接受请求复用同一 eventId，不重新提交；同 ID 的不同内容拒绝。无法确认结果的写操作不自动重发，超出服务端七天幂等窗口的未知请求需对账。普通消息的多段内容按原顺序交由服务端发送，保留部分失败信息。
 
-WS 在 OpenClaw 持久入站队列可靠接收后 ACK；入库失败不 ACK。`MESSAGE_NEW` 才进入聊天和 slash；服务事件与 `OPERATION_RESULT` 保存到本地事件存储后完成消费，不唤起 LLM。工具中统一用 `SERVICE_EVENT` 查询服务事件，不暴露内部传输字段。事件存储最多 2000 条、最长七天，可通过 `awada_api events` 查询。服务端 stream 仅保留约 1000 条，长时间离线不能保证远端历史完整。
+WS 在 OpenClaw 持久入站队列可靠接收后 ACK；入库失败不 ACK。`MESSAGE_NEW` 才进入聊天和 slash；服务事件与 `OPERATION_RESULT` 保存到本地事件存储后完成消费，不唤起 LLM。`OPERATION_RESULT` 同时用于结束对应操作的等待；仅接受匹配操作 ID、账号凭据和 lane 的系统结果。工具中统一用 `SERVICE_EVENT` 查询服务事件，不暴露内部传输字段。事件存储最多 2000 条、最长七天，可通过 `awada_api events` 查询。服务端 stream 仅保留约 1000 条，长时间离线不能保证远端历史完整。
 
 ## 本地 slash
 

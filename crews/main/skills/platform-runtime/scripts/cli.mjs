@@ -15,6 +15,8 @@ import { xPublicationFailure } from './x-publication.mjs';
 import { downloadYoutube } from './youtube-download.mjs';
 import { canonical, platforms, stateHome, emit, PlatformError, runBackend, networkProxy, requireWriteSession, activeAccount, credential, atomicJson, reportError, packageRoot } from './backend.mjs';
 
+import { resolvePreupload, consumeResolution } from './kuaishou-resolution.mjs';
+
 const runFile = promisify(execFile);
 
 async function verifyVideoUpload(path, approval, copyTo) {
@@ -309,8 +311,13 @@ export async function publish(platform, input) {
   let snapshotDirectory;
   return locked(platform, alias, async () => {
     let receipt;
+    let resolvedRetryUserId;
     try { receipt = JSON.parse(await readFile(receiptPath, 'utf8')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     if (receipt && receipt.account !== alias) throw new PlatformError('ACCOUNT_MISMATCH', '作品目录已绑定其他发布账号，请核对结果文件');
+    if (receipt && !receipt.result && platform === 'kuaishou' && await consumeResolution(folder, alias, receipt)) {
+      resolvedRetryUserId = receipt.user.id;
+      receipt = undefined;
+    }
     if (receipt && !receipt.result) {
       const failed = platform === 'x' && receipt.state === 'failed' && receipt.submission_attempted === false;
       throw new PlatformError(failed ? receipt.error : 'PUBLISH_UNKNOWN',
@@ -329,7 +336,11 @@ export async function publish(platform, input) {
       }
       await requireWriteSession(platform, alias);
       let me;
-      try { me = await status(platform, ['--account', alias], { maxAgeMs: 60000 }); }
+      try {
+        me = await status(platform, ['--account', alias], { maxAgeMs: 60000 });
+        if (resolvedRetryUserId && me.data?.user?.id !== resolvedRetryUserId)
+          throw new PlatformError('ACCOUNT_MISMATCH', '重登录身份与原收据不同；阻止重试');
+      }
       catch (error) {
         if (platform === 'x' && error instanceof PlatformError) {
           const failure = xPublicationFailure({ ...error.diagnostic, code: error.code, detail: { ...error.diagnostic?.detail,
@@ -465,7 +476,7 @@ export async function main(argv = process.argv.slice(2)) {
   let [platform, role, action, ...args] = argv;
   platform = canonical(platform);
   if (!action || ['--help', '-h', 'help'].includes(action)) {
-    emit({ ok: true, platform, role, commands: role === 'hunter' ? ['check', 'methods', 'search', 'user', 'user-posts', 'comments', 'fetch', 'call', 'login', 'login-confirm', ...(methods(platform, role).some(key => key.startsWith('live ')) ? ['live'] : []), ...(platform === 'kuaishou' ? [] : ['login-status', 'export', ...(platform === 'tiktok' ? ['prepare-write'] : [])])] : role === 'engagement' ? ['check', 'list', 'fetch --record-id <行ID>', 'daily'] : role === 'publish' ? ['check', 'publish --source-folder DIR --text TEXT [--image FILE | --video FILE] [--confirm]'] : methods(platform, role), call_syntax: '<resource> <action> [平台选项]；写操作默认预览，加 --confirm 执行' });
+    emit({ ok: true, platform, role, commands: role === 'hunter' ? ['check', 'methods', 'search', 'user', 'user-posts', 'comments', 'fetch', 'call', 'login', 'login-confirm', ...(methods(platform, role).some(key => key.startsWith('live ')) ? ['live'] : []), ...(platform === 'kuaishou' ? [] : ['login-status', 'export', ...(platform === 'tiktok' ? ['prepare-write'] : [])])] : role === 'engagement' ? ['check', 'list', 'fetch --record-id <行ID>', 'daily'] : role === 'publish' ? ['check', 'publish --source-folder DIR --text TEXT [--image FILE | --video FILE] [--confirm]', ...(platform === 'kuaishou' ? ['resolve-preupload --source-folder DIR --account ALIAS [--evidence FILE --receipt-sha256 SHA256 --confirm]'] : [])] : methods(platform, role), call_syntax: '<resource> <action> [平台选项]；写操作默认预览，加 --confirm 执行' });
     return;
   }
   if (action === 'check') {
@@ -487,6 +498,18 @@ export async function main(argv = process.argv.slice(2)) {
   }
   if (action === 'methods' && ['hunter', 'interact', 'im', 'live', 'publish', 'creator'].includes(role)) return emit({ ok: true, platform, methods: methods(platform, role), schemas: await Promise.all(methods(platform, role).map(key => schemaFor(platform, key))) });
   if (role === 'hunter' && action === 'fetch') return emit(await fetchItem(platform, args));
+  if (platform === 'kuaishou' && role === 'publish' && action === 'resolve-preupload') {
+    const folderArg = take(args, '--source-folder');
+    if (!folderArg) throw new PlatformError('USAGE', '需要 --source-folder');
+    const folder = resolve(folderArg);
+    const account = await activeAccount(platform, take(args, '--account'));
+    const evidencePath = take(args, '--evidence');
+    const expected = take(args, '--receipt-sha256');
+    const confirm = toggle(args, '--confirm');
+    if (args.length) throw new PlatformError('USAGE', '未知结案参数');
+    const evidence = evidencePath ? JSON.parse(await readFile(resolve(evidencePath), 'utf8')) : undefined;
+    return emit(await locked(platform, account, () => resolvePreupload(folder, account, evidence, confirm, expected)));
+  }
   if (role === 'publish' && ['publish', 'post'].includes(action)) return emit(await publish(platform, args));
   if (role === 'engagement' && ['list', 'fetch', 'daily'].includes(action)) return emit(await engagement(platform, action, args));
   if (role === 'publish' || role === 'engagement') throw new PlatformError('USAGE', '不支持该子命令');

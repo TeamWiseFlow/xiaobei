@@ -55,9 +55,11 @@ WSL 使用 WSL 内的 Linux 入口，不把 Windows 原生安装与 WSL 路径�
 
 远程安装入口和安装包内的脚本分别更新。通过 `curl .../master/scripts/install.sh | bash` 或 `irm .../master/scripts/install.ps1 | iex` 获取并执行新版入口时，入口中的系统依赖准备、下载、解压替换等逻辑可直接配合原有 5.8.2 tarball 使用，不要求更新产品版本号或重建引擎。
 
-解压后执行的 `scripts/python-runtime.mjs`、`scripts/install-browser.mjs`、`scripts/install-skill-deps.mjs`、`scripts/setup-crew.sh` 和 `crews/main/skills/platform-runtime/scripts/install-runtime.mjs` 等文件来自 tarball。当前入口不会自动从仓库同步这些文件；只更新 Git 仓库不能让旧包获得相应修复，手动覆盖的文件也可能在下次解压时被旧包覆盖。直接运行本机已有的安装入口同样不会自动更新它自己。
+解压后执行的 `scripts/python-runtime.mjs`、`scripts/install-browser.mjs`、`scripts/install-skill-deps.mjs`、`scripts/setup-crew.sh` 和 `crews/main/skills/platform-runtime/scripts/install-runtime.mjs` 等文件来自 tarball。入口不会自动从仓库同步这些文件；只更新 Git 仓库不能让旧包获得全部修复，手动覆盖的文件也可能在下次解压时被旧包覆盖。直接运行本机已有的安装入口同样不会自动更新它自己。
 
-若要保持 tarball 完全不变，同时应用包内脚本修复，需要另行提供并验证解压后的修复文件同步流程。仅保持版本号不变、允许重建安装包时，可用 Build Dist Tarball 的 `tag=v5.8.2` 和 `source_ref=<包含修复的提交>` 维护重建；工作流修改只影响新构建，不改变现有 release 文件或用户下载缓存。普通安装入口指向的正式仓库及 AtomGit 镜像也需要同步对应入口变更，开发仓推送不会自动替代这些地址的内容。
+仓库新版 Windows 两条入口会在每次解压后定点修复旧 `platform-runtime` 安装自检中的 ESM 路径，先验证语法，再保留原文件备份并替换。该修复只覆盖已知的两处 `import()`，保留安装包、依赖、完整性与自检要求；已经修复的文件不变。其他包内脚本的修改仍需修复文件同步或重新打包。
+
+仅保持版本号不变、允许重建安装包时，可用 Build Dist Tarball 的 `tag=v5.8.2` 和 `source_ref=<包含修复的提交>` 维护重建；工作流修改只影响新构建，不改变现有 release 文件或用户下载缓存。普通安装入口指向的正式仓库及 AtomGit 镜像也需要同步对应入口变更，开发仓推送不会自动替代这些地址的内容。
 
 ### 预构建升级的依赖冲突
 
@@ -87,6 +89,81 @@ $env:PATH = (Join-Path $xiaobeiDir 'tools\node') + ';' + $env:PATH
 ```
 
 若原始错误为 `ERR_UNSUPPORTED_ESM_URL_SCHEME` / `Received protocol 'c:'`，检查运行包安装自检是否把 Windows 绝对路径直接传给了 ESM `import()`。平台入口和 `require.resolve('wreq-js')` 的结果均需先用 `pathToFileURL()` 转换。保留包完整性、范围与依赖校验，不跳过自检。安装成功后的 `--check` 失败时，共享技能安装器应显示原始异常，并保留未更新的成功标记。
+
+旧安装入口尚未同步时，可在 PowerShell 整段执行以下定点修复并重装该组件。先备份原脚本，使用无 BOM UTF-8 保存；不需要重装 Node。自定义了安装路径但未保留 `XIAOBEI_HOME` 时，将 `$xiaobeiDir` 改为实际程序目录。
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $xiaobeiDir = if ($env:XIAOBEI_HOME) { $env:XIAOBEI_HOME } else { Join-Path $env:USERPROFILE 'xiaobei' }
+    $scriptFile = Join-Path $xiaobeiDir 'crews\main\skills\platform-runtime\scripts\install-runtime.mjs'
+    $source = [IO.File]::ReadAllText($scriptFile)
+    $fixed = $source.Replace("import { fileURLToPath } from 'node:url';", "import { fileURLToPath, pathToFileURL } from 'node:url';")
+    $fixed = $fixed.Replace("JSON.stringify(join(directory, profile.package, 'dist/platforms', id, 'web/commands.js'))", "JSON.stringify(pathToFileURL(join(directory, profile.package, 'dist/platforms', id, 'web/commands.js')).href)")
+    $fixed = $fixed.Replace("import(require.resolve('wreq-js'))", "import(require('node:url').pathToFileURL(require.resolve('wreq-js')).href)")
+    if (-not $fixed.Contains("import { fileURLToPath, pathToFileURL } from 'node:url';")) { throw 'Unrecognized runtime installer; no changes made' }
+    if ($fixed -ne $source) {
+        Copy-Item -LiteralPath $scriptFile -Destination ($scriptFile + '.backup-' + [Guid]::NewGuid().ToString('N'))
+        [IO.File]::WriteAllText($scriptFile, $fixed, (New-Object Text.UTF8Encoding($false)))
+    }
+    $previousPath = $env:PATH
+    try {
+        $env:PATH = (Join-Path $xiaobeiDir 'tools\node') + [IO.Path]::PathSeparator + $env:PATH
+        $nodeExe = Join-Path $xiaobeiDir 'tools\node\node.exe'
+        & $nodeExe $scriptFile --npm-cli (Join-Path $xiaobeiDir 'tools\node\node_modules\npm\bin\npm-cli.js') --registry https://registry.npmmirror.com
+        if ($LASTEXITCODE -ne 0) { throw 'Platform runtime installation failed; retain the error above' }
+        & $nodeExe $scriptFile --check
+        if ($LASTEXITCODE -ne 0) { throw 'Platform runtime validation failed; retain the error above' }
+    } finally { $env:PATH = $previousPath }
+}
+```
+
+成功时输出 `Platform runtime installed and verified: ...`，随后 `--check` 无错误退出。该步骤只修复此组件；旧入口重新解压会覆盖手工修复。现场可按下一节续装，无需等待远程入口发布。
+
+### 修复后继续完成 Windows 安装
+
+适用于已经解压完整安装包、且上一节 `platform-runtime` 已通过的现场。在 Windows PowerShell 整段执行以下续装脚本，无需进入程序目录。它先备份并修复旧 `deck-render` 的 Node 版本检测，再在内存中使用本机安装入口，只跳过版本解析、安装包下载和解压；保留其他安装、配置及启动步骤，不修改安装入口文件。
+
+若 Node 已为 24，却在 `install-deck-render.ps1` 提示 `deck-render needs Node >=22`，旧脚本可能使用了 `node -p 'process.versions.node.split(".")[0]'`。Windows PowerShell 的 Legacy 原生命令传参会丢掉其中的双引号，使表达式变成 `split(.)` 并触发语法错误。使用 `node --version`，再由 PowerShell 解析主版本；不要通过移除版本门槛来绕过错误。
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $xiaobeiDir = if ($env:XIAOBEI_HOME) { $env:XIAOBEI_HOME } else { Join-Path $env:USERPROFILE 'xiaobei' }
+    $code = [IO.File]::ReadAllText((Join-Path $xiaobeiDir 'scripts\install-atomgit.ps1'))
+    $resumeSteps = @{
+        '$tag = Resolve-Tag' = '$tag = "resume-local"'
+        '$tb = Download-Tarball $tag' = '$tb = $null'
+        'Extract-Tarball $tb' = 'Write-Host "Keeping existing files; continuing installation"'
+    }
+    foreach ($step in $resumeSteps.GetEnumerator()) {
+        if (-not $code.Contains($step.Key)) { throw 'Unexpected installer version; no installation started' }
+        $code = $code.Replace($step.Key, $step.Value)
+    }
+    $deckFile = Join-Path $xiaobeiDir 'scripts\install-deck-render.ps1'
+    $deckSource = [IO.File]::ReadAllText($deckFile)
+    $oldCheck = '$nodeMajor = & $node -p ''process.versions.node.split(".")[0]'''
+    $fixedCheck = '$nodeMajor = ((& $node --version) -replace ''^v'', '''').Split([char]46)[0]'
+    if ($deckSource.Contains($oldCheck)) {
+        Copy-Item -LiteralPath $deckFile -Destination ($deckFile + '.backup-' + [Guid]::NewGuid().ToString('N'))
+        [IO.File]::WriteAllText($deckFile, $deckSource.Replace($oldCheck, $fixedCheck), (New-Object Text.UTF8Encoding($false)))
+    }
+    $env:XIAOBEI_HOME = $xiaobeiDir
+    $env:PATH = (Join-Path $xiaobeiDir 'tools\node') + [IO.Path]::PathSeparator + $env:PATH
+    Invoke-Expression $code
+    & (Join-Path $xiaobeiDir 'bin\openclaw.cmd') dashboard
+}
+```
+
+安装中询问 `Enter AWK_API_KEY` 时输入客户的百炼 API Key，出现微信二维码时按提示扫码。浏览器和其他依赖下载可能较慢，保持窗口打开。结束后会显示 `wiseflow installed successfully!` 或 `wiseflow updated successfully!`，并尝试打开带登录信息的控制台地址；控制台中能与小贝正常对话，才算系统可用。
+
+若控制台提示服务未启动，在同一 PowerShell 窗口执行以下前台启动命令，保留窗口打开，再刷新控制台：
+
+```powershell
+& (Join-Path $env:XIAOBEI_HOME 'bin\openclaw.cmd') gateway run
+```
+
+出现错误时保留最后的完整错误，不从头运行远程安装入口。续装使用的是当前安装包已有的配置与程序，不会自动获得仓库其他未分发修复。
 
 ### 1. Node / pnpm / git 未就绪
 

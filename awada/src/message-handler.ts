@@ -27,6 +27,7 @@ import { recordAwadaSystemEvent } from "./events.js";
 import { isAwadaLocalCommand } from "./commands.js";
 import { prepareAwadaMentions } from "./mentions.js";
 import { createAwadaSequentialQueue } from "./sequential-queue.js";
+import { createAwadaReplyCoalescer } from "./reply-coalescer.js";
 import { awadaVoiceMessageId, transcribeAwadaVoice } from "./transcription.js";
 
 export type AwadaIngressLifecycle = Omit<ChannelIngressMonitorLifecycle, "admission">;
@@ -38,7 +39,8 @@ export function extractAwadaText(event: InboundEvent): string {
     .trim();
 }
 
-type Entry = { event: InboundEvent; lifecycle?: AwadaIngressLifecycle };
+type ReplyTicket = ReturnType<ReturnType<typeof createAwadaReplyCoalescer>["track"]>;
+type Entry = { event: InboundEvent; lifecycle?: AwadaIngressLifecycle; replyTicket?: ReplyTicket };
 
 export async function dispatchAwadaMessage(params: {
   cfg: ClawdbotConfig;
@@ -48,6 +50,7 @@ export async function dispatchAwadaMessage(params: {
   lifecycle?: AwadaIngressLifecycle;
   mentionsPrepared?: boolean;
   chatHistories?: Map<string, HistoryEntry[]>;
+  shouldSuppressReply?: () => boolean;
 }): Promise<void> {
   const { cfg, accountId, lifecycle } = params;
   const event = params.mentionsPrepared ? params.event : prepareAwadaMentions(params.event);
@@ -248,6 +251,7 @@ export async function dispatchAwadaMessage(params: {
     target,
     inboundEventId: event.event_id,
     accountId,
+    shouldSuppressReply: params.shouldSuppressReply,
   });
   await core.channel.inbound.run({
     channel: "awada",
@@ -293,6 +297,7 @@ export function createAwadaMessageHandler(params: {
   const readConfig = createRuntimeConfigReader(params.cfg);
   const chatHistories = new Map<string, HistoryEntry[]>();
   const keys = new Set<string>();
+  const replies = createAwadaReplyCoalescer();
   const enqueue = createAwadaSequentialQueue({
     onTaskTimeout: (key, timeout) => {
       params.runtime?.error(
@@ -321,6 +326,9 @@ export function createAwadaMessageHandler(params: {
       !core.channel.commands.isControlCommandMessage(extractAwadaText(event), readConfig()),
     onFlush: (entries, createFlush) => {
       const active = entries.filter((entry) => !entry.lifecycle?.abortSignal.aborted);
+      for (const entry of entries) {
+        if (!active.includes(entry)) entry.replyTicket?.discard();
+      }
       const aggregate = fanInChannelIngressLifecycles(active.map((entry) => entry.lifecycle));
       return createFlush({
         lifecycle: aggregate.lifecycle,
@@ -345,19 +353,26 @@ export function createAwadaMessageHandler(params: {
                 };
           const key = awadaConversationKey(event);
           const task = enqueue(key, async () => {
-            if (lifecycle.abortSignal.aborted) {
-              await aggregate.cancel();
-              return;
+            try {
+              if (lifecycle.abortSignal.aborted) {
+                await aggregate.cancel();
+                return;
+              }
+              await dispatchAwadaMessage({
+                ...params,
+                cfg: readConfig(),
+                event,
+                lifecycle,
+                mentionsPrepared: true,
+                chatHistories,
+                shouldSuppressReply: () =>
+                  active.findLast((entry) => entry.replyTicket)?.replyTicket?.hasSuccessor() ??
+                  false,
+              });
+              await aggregate.settle();
+            } finally {
+              for (const entry of active) entry.replyTicket?.release();
             }
-            await dispatchAwadaMessage({
-              ...params,
-              cfg: readConfig(),
-              event,
-              lifecycle,
-              mentionsPrepared: true,
-              chatHistories,
-            });
-            await aggregate.settle();
           });
           try {
             await task;
@@ -373,7 +388,38 @@ export function createAwadaMessageHandler(params: {
   });
   return {
     receive: async (event: InboundEvent, lifecycle?: AwadaIngressLifecycle) => {
-      await debouncer.enqueue({ event: prepareAwadaMentions(event), lifecycle });
+      event = prepareAwadaMentions(event);
+      const cfg = readConfig();
+      const text = extractAwadaText(event);
+      const account = resolveAwadaAccount({ cfg, accountId: params.accountId });
+      let replyTicket: ReplyTicket | undefined;
+      // Register before debounce/serialization waits, including an image following a text question.
+      // Rejected senders, background group chatter and control commands cannot silence a reply.
+      if (
+        account.enabled &&
+        account.configured &&
+        !lifecycle?.abortSignal.aborted &&
+        !isAwadaLocalCommand(text) &&
+        !core.channel.commands.isControlCommandMessage(text, cfg) &&
+        (text ||
+          event.payload.some((item) => ["image", "audio", "video", "file"].includes(item.type)))
+      ) {
+        const ingress = await resolveAwadaIngress({
+          cfg,
+          account,
+          event,
+          commandText: text,
+          mayPair: false,
+        });
+        if (ingress.ingress.admission === "dispatch")
+          replyTicket = replies.track(event, lifecycle?.abortSignal);
+      }
+      try {
+        await debouncer.enqueue({ event, lifecycle, replyTicket });
+      } catch (error) {
+        replyTicket?.discard();
+        throw error;
+      }
       return lifecycle ? { kind: "deferred" as const } : undefined;
     },
     stop: async () => {

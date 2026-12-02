@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { getAwadaRuntime } from "./runtime.js";
 import type { InboundEvent } from "./redis-types.js";
+import { parseAwadaJson, type GatewayCredentials, type OperationResult } from "./api.js";
+import { observeAwadaOperationResult } from "./operation-results.js";
 
 export function awadaAccountScope(accountId: string, lane: string): string {
   return createHash("sha256")
@@ -21,12 +23,35 @@ export async function recordAwadaSystemEvent(
   accountId: string,
   event: InboundEvent,
   configuredLane = event.meta.lane ?? "",
+  credentials?: GatewayCredentials,
 ): Promise<void> {
   await eventStore(accountId).register(
     JSON.stringify([event.meta.lane, event.event_id]),
     { event, configuredLane },
     { ttlMs: 7 * 86_400_000 },
   );
+  if (
+    event.type !== "OPERATION_RESULT" ||
+    event.meta.actor_type !== "system" ||
+    !credentials ||
+    (credentials.lane && credentials.lane !== event.meta.lane)
+  )
+    return;
+  const id = event.meta.operation_id;
+  if (!id || (event.correlation_id && event.correlation_id !== id)) return;
+  for (const item of event.payload) {
+    if (item.type !== "text") continue;
+    try {
+      const result = parseAwadaJson(item.text) as OperationResult | null;
+      if (
+        result?.operationId === id &&
+        ["queued", "running", "submitted", "succeeded", "failed", "unknown"].includes(result.state)
+      )
+        observeAwadaOperationResult(credentials, id, result);
+    } catch {
+      // Keep malformed system events inspectable; never let them settle a customer reply.
+    }
+  }
 }
 
 export async function listAwadaSystemEvents(

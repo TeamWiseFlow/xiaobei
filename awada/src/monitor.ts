@@ -72,10 +72,14 @@ export function createAwadaIngressMonitor(params: {
     },
     deliver: async (event, lifecycle) => {
       if (event.type === "MESSAGE_NEW") return handler.receive(event, lifecycle);
+      const account = resolveAwadaAccount({ cfg: params.cfg, accountId: params.accountId });
       await recordAwadaSystemEvent(
         params.accountId,
         event,
-        resolveAwadaAccount({ cfg: params.cfg, accountId: params.accountId }).lane,
+        account.lane,
+        account.awadaKey && account.relayBaseUrl
+          ? { relayBaseUrl: account.relayBaseUrl, awadaKey: account.awadaKey, lane: account.lane }
+          : undefined,
       );
       await lifecycle.onAdopted();
       return undefined;

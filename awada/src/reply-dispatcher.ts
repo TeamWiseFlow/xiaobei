@@ -14,6 +14,7 @@ export type CreateAwadaReplyDispatcherParams = {
   target: OutboundTarget;
   inboundEventId: string;
   accountId?: string;
+  shouldSuppressReply?: () => boolean;
 };
 
 export function formatAwadaReplyRecipient(target: OutboundTarget): string {
@@ -36,10 +37,22 @@ export function createAwadaReplyDispatcher(params: CreateAwadaReplyDispatcherPar
       responsePrefix: pipeline.responsePrefix,
       responsePrefixContextProvider: pipeline.responsePrefixContextProvider,
     },
-    replyOptions: { onModelSelected: pipeline.onModelSelected },
+    replyOptions: { onModelSelected: pipeline.onModelSelected, disableBlockStreaming: true },
     delivery: {
       observeMessageSent: true as const,
-      preparePayload: pipeline.transformReplyPayload,
+      preparePayload: (
+        payload: Parameters<typeof deliverAwadaReply>[0]["payload"],
+        info: { kind: string },
+      ) => {
+        if (info.kind !== "final") return null;
+        if (params.shouldSuppressReply?.()) {
+          params.runtime.log(
+            `awada: reply coalesced into next turn; account=${params.accountId ?? "default"} inboundEventId=${params.inboundEventId}`,
+          );
+          return null;
+        }
+        return pipeline.transformReplyPayload ? pipeline.transformReplyPayload(payload) : payload;
+      },
       deliver: async (
         payload: Parameters<typeof deliverAwadaReply>[0]["payload"],
         info: { kind: string },
@@ -55,22 +68,23 @@ export function createAwadaReplyDispatcher(params: CreateAwadaReplyDispatcherPar
         return {
           messageIds,
           visibleReplySent: false,
-          finalization: Promise.all(messageIds.map((id) => waitForAwadaOperation(params, id))).then(
-            (results) => {
-              const failed = results.find(
-                (result) => result.state === "failed" || result.state === "unknown",
+          finalization: Promise.all(
+            messageIds.map((id) => waitForAwadaOperation(params, id, { timeoutMs: 120_000 })),
+          ).then((results) => {
+            const failed = results.find((result) => result.state !== "succeeded");
+            if (failed) {
+              const error = new Error(
+                `Awada execution ${failed.state}; operationIds=${messageIds.join(",")}; inspect operation results before retrying`,
               );
-              if (failed)
-                throw new Error(
-                  `Awada execution ${failed.state}; inspect operation results before retrying`,
-                );
-              return {
-                messageIds,
-                visibleReplySent:
-                  results.length > 0 && results.every((result) => result.state === "succeeded"),
-              };
-            },
-          ),
+              params.runtime.error(error.message);
+              throw error;
+            }
+            return {
+              messageIds,
+              visibleReplySent:
+                results.length > 0 && results.every((result) => result.state === "succeeded"),
+            };
+          }),
         };
       },
     },

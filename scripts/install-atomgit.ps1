@@ -251,6 +251,35 @@ function Extract-Tarball([string]$tarball) {
     catch { Write-Warning "Program extracted; previous program files retained at $backup" }
 }
 
+function Repair-PlatformRuntimeWindowsImports {
+    # Older tarballs pass drive paths to import(). Keep this repair in the
+    # bootstrap so re-extracting a cached release cannot restore that bug.
+    $installer = Join-Path $Root 'crews\main\skills\platform-runtime\scripts\install-runtime.mjs'
+    if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { return }
+    $source = [IO.File]::ReadAllText($installer)
+    $legacyEntry = "JSON.stringify(join(directory, profile.package, 'dist/platforms', id, 'web/commands.js'))"
+    $legacyTransport = "import(require.resolve('wreq-js'))"
+    if (-not $source.Contains($legacyEntry) -and -not $source.Contains($legacyTransport)) { return }
+    $updated = $source.Replace("import { fileURLToPath } from 'node:url';", "import { fileURLToPath, pathToFileURL } from 'node:url';")
+    $updated = $updated.Replace($legacyEntry, "JSON.stringify(pathToFileURL(join(directory, profile.package, 'dist/platforms', id, 'web/commands.js')).href)")
+    $updated = $updated.Replace($legacyTransport, "import(require('node:url').pathToFileURL(require.resolve('wreq-js')).href)")
+    if (-not $updated.Contains("import { fileURLToPath, pathToFileURL } from 'node:url';")) {
+        throw 'Unrecognized platform runtime URL import; installer left unchanged'
+    }
+    $repairId = [Guid]::NewGuid().ToString('N')
+    $staged = "$installer.$repairId.mjs"
+    $backup = "$installer.before-windows-esm-$repairId"
+    try {
+        [IO.File]::WriteAllText($staged, $updated, (New-Object Text.UTF8Encoding($false)))
+        Invoke-Streamed { & $NodeExe --check $staged }
+        if ($LASTEXITCODE -ne 0) { throw 'Platform runtime URL repair failed syntax validation; installer left unchanged' }
+        [IO.File]::Replace($staged, $installer, $backup)
+    } finally {
+        if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Force }
+    }
+    Write-Ok "repaired Windows platform runtime imports; original retained at $backup"
+}
+
 # --- 4. pnpm install --prod ---
 function Install-Deps {
     Write-Stage "Installing dependencies (pnpm install --prod)"
@@ -876,6 +905,7 @@ function Main {
 
     Write-Stage "Extracting tarball"
     Extract-Tarball $tb
+    Repair-PlatformRuntimeWindowsImports
     if ($env:XIAOBEI_GITHUB_PROXY) {
         $networkHelper = Join-Path $Root 'scripts\lib\download-network.ps1'
         if (-not (Test-Path $networkHelper)) {
