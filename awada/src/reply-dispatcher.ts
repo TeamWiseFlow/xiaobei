@@ -14,7 +14,8 @@ export type CreateAwadaReplyDispatcherParams = {
   target: OutboundTarget;
   inboundEventId: string;
   accountId?: string;
-  shouldSuppressReply?: () => boolean;
+  getReplySuccessor?: () => string | undefined;
+  onReplyCoalesced?: (successorEventId: string) => void;
 };
 
 export function formatAwadaReplyRecipient(target: OutboundTarget): string {
@@ -31,6 +32,15 @@ export function createAwadaReplyDispatcher(params: CreateAwadaReplyDispatcherPar
     channel: "awada",
     accountId: params.accountId,
   });
+  const suppressSupersededReply = () => {
+    const successor = params.getReplySuccessor?.();
+    if (!successor) return false;
+    params.onReplyCoalesced?.(successor);
+    params.runtime.log(
+      `awada: reply coalesced into next turn; account=${params.accountId ?? "default"} inboundEventId=${params.inboundEventId} successorEventId=${successor}`,
+    );
+    return true;
+  };
   let deliveryIndex = 0;
   return {
     dispatcherOptions: {
@@ -45,12 +55,7 @@ export function createAwadaReplyDispatcher(params: CreateAwadaReplyDispatcherPar
         info: { kind: string },
       ) => {
         if (info.kind !== "final") return null;
-        if (params.shouldSuppressReply?.()) {
-          params.runtime.log(
-            `awada: reply coalesced into next turn; account=${params.accountId ?? "default"} inboundEventId=${params.inboundEventId}`,
-          );
-          return null;
-        }
+        if (suppressSupersededReply()) return null;
         return pipeline.transformReplyPayload ? pipeline.transformReplyPayload(payload) : payload;
       },
       deliver: async (
@@ -61,6 +66,7 @@ export function createAwadaReplyDispatcher(params: CreateAwadaReplyDispatcherPar
         // Stable IDs make a repeated accepted HTTP submission safe without replaying unknown writes.
         const messageIds = await deliverAwadaReply({
           ...params,
+          shouldSuppressReply: suppressSupersededReply,
           payload,
           mediaLocalRoots: getAgentScopedMediaLocalRoots(params.cfg, params.agentId),
           requestId: `reply-${params.inboundEventId}-${info.kind}-${deliveryIndex++}`,

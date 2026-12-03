@@ -28,6 +28,7 @@ import { isAwadaLocalCommand } from "./commands.js";
 import { prepareAwadaMentions } from "./mentions.js";
 import { createAwadaSequentialQueue } from "./sequential-queue.js";
 import { createAwadaReplyCoalescer } from "./reply-coalescer.js";
+import { recordAwadaReplyCoalesced } from "./reply-coalescing.js";
 import { awadaVoiceMessageId, transcribeAwadaVoice } from "./transcription.js";
 
 export type AwadaIngressLifecycle = Omit<ChannelIngressMonitorLifecycle, "admission">;
@@ -50,7 +51,7 @@ export async function dispatchAwadaMessage(params: {
   lifecycle?: AwadaIngressLifecycle;
   mentionsPrepared?: boolean;
   chatHistories?: Map<string, HistoryEntry[]>;
-  shouldSuppressReply?: () => boolean;
+  getReplySuccessor?: () => string | undefined;
 }): Promise<void> {
   const { cfg, accountId, lifecycle } = params;
   const event = params.mentionsPrepared ? params.event : prepareAwadaMentions(params.event);
@@ -243,6 +244,7 @@ export async function dispatchAwadaMessage(params: {
       GroupSubject: isGroup ? (event.meta.channel_name ?? event.meta.channel_id) : undefined,
     },
   });
+  let successorEventId: string | undefined;
   const { dispatcherOptions, delivery, replyOptions } = createAwadaReplyDispatcher({
     cfg,
     agentId: route.agentId,
@@ -251,7 +253,10 @@ export async function dispatchAwadaMessage(params: {
     target,
     inboundEventId: event.event_id,
     accountId,
-    shouldSuppressReply: params.shouldSuppressReply,
+    getReplySuccessor: params.getReplySuccessor,
+    onReplyCoalesced: (id) => {
+      successorEventId = id;
+    },
   });
   await core.channel.inbound.run({
     channel: "awada",
@@ -285,6 +290,22 @@ export async function dispatchAwadaMessage(params: {
       }),
     },
   });
+  if (successorEventId) {
+    try {
+      await recordAwadaReplyCoalesced({
+        accountId,
+        sessionKey: route.sessionKey,
+        inboundEventId: event.event_id,
+        successorEventId,
+        credentials,
+        submissionLane: account.lane,
+      });
+    } catch (error) {
+      runtime.error(
+        `awada: failed to record reply replacement; inboundEventId=${event.event_id}: ${String(error)}`,
+      );
+    }
+  }
 }
 
 /** Same host debouncer and key dimensions as Feishu, with explicit Relay lane isolation. */
@@ -365,9 +386,8 @@ export function createAwadaMessageHandler(params: {
                 lifecycle,
                 mentionsPrepared: true,
                 chatHistories,
-                shouldSuppressReply: () =>
-                  active.findLast((entry) => entry.replyTicket)?.replyTicket?.hasSuccessor() ??
-                  false,
+                getReplySuccessor: () =>
+                  active.findLast((entry) => entry.replyTicket)?.replyTicket?.successorEventId(),
               });
               await aggregate.settle();
             } finally {

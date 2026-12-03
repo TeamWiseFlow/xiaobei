@@ -22,13 +22,13 @@ export function createAwadaReplyCoalescer() {
       tickets.add(ticket);
       peers.set(key, tickets);
       return {
-        hasSuccessor: () =>
-          [...tickets].some(
+        successorEventId: () =>
+          [...tickets].findLast(
             (next) =>
               next.sequence > ticket.sequence &&
               next.eventId !== ticket.eventId &&
               !next.signal?.aborted,
-          ),
+          )?.eventId,
         release: () => {
           ticket.finished = true;
           // A newer turn can finish before a timed-out predecessor. Keep its marker until both settle.
