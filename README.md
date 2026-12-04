@@ -187,6 +187,7 @@ bash scripts/update.sh --skip-sync
 > xiaobei 底层基于 openclaw，建议先准备好大模型 API：
 >
 > - **主力模型（强烈推荐）**：[阿里云百炼「Token Plan」套餐](https://www.aliyun.com/benefit/ai/aistar?clubBiz=subTask..12766005..10274..) — 一个套餐已经可以覆盖xiaobei系统所需的所有大模型（思考与对话、图像生成、TTS 语音合成、ASR 语音识别和视频生成)。
+> - **可选 OpenAI 兼容预设（仅对话与视觉模型）**：[OpenDesign Go](https://go.open-design.ai/)（`https://amr-link.open-design.ai/v1`）— 仓库提供可选模板 `config-templates/openclaw-opendesign-go.json`，配合 `OPENDESIGN_GO_API_KEY`（在 [OpenDesign Cloud Dashboard](https://open-design.ai/cloud/dashboard) 创建）使用。图像/视频/语音等百炼专属技能仍按下方各自凭据配置。
 
 > **🎬 视频生成模型配置**
 >

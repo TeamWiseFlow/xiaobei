@@ -41,8 +41,9 @@ bootstrap_runtime_state() {
 
 # ─── 2. 加载运行时环境 ─────────────────────────────────────────────
 load_runtime_environment() {
-  # Compose 注入的 AWK_API_KEY 优先于持久化 .env 里的值
+  # Compose 注入的 API Key 优先于持久化 .env 里的值
   local supplied_awk_api_key="${AWK_API_KEY:-}"
+  local supplied_opendesign_go_api_key="${OPENDESIGN_GO_API_KEY:-}"
 
   if [ -f "$DAEMON_ENV" ]; then
     set -a
@@ -67,6 +68,9 @@ load_runtime_environment() {
   # 占位符 __FILL_*__ 说明调用方没传 key，应让 .env 里的真值保留
   if [ -n "$supplied_awk_api_key" ] && [[ "$supplied_awk_api_key" != __FILL_*__ ]]; then
     export AWK_API_KEY="$supplied_awk_api_key"
+  fi
+  if [ -n "$supplied_opendesign_go_api_key" ] && [[ "$supplied_opendesign_go_api_key" != __FILL_*__ ]]; then
+    export OPENDESIGN_GO_API_KEY="$supplied_opendesign_go_api_key"
   fi
 
   # daemon.env 来自持久卷，内容不可控：若其中混入 DISPLAY（如宿主机桌面机的
@@ -135,11 +139,27 @@ render_awk_api_key() {
   node -e '
     const fs = require("fs");
     const p = process.argv[1];
-    const key = process.env.AWK_API_KEY;
-    if (!key) { console.error("[xiaobei] AWK_API_KEY missing — cannot render openclaw.json"); process.exit(1); }
+    const isRealKey = (v) => typeof v === "string" && v.length > 0 && !/^__FILL_.*__$/.test(v);
+    const providerEnvVar = (name) => (name === "opendesign-go" ? "OPENDESIGN_GO_API_KEY" : "AWK_API_KEY");
 
     const config = JSON.parse(fs.readFileSync(p, "utf8"));
     const providers = config?.models?.providers || {};
+    const providerEntries = Object.entries(providers);
+    const missingEnvVars = new Set();
+    if (providerEntries.length === 0) {
+      if (!isRealKey(process.env.AWK_API_KEY)) missingEnvVars.add("AWK_API_KEY");
+    } else {
+      for (const [name, provider] of providerEntries) {
+        if (!provider || typeof provider.apiKey !== "string") continue;
+        const envVar = providerEnvVar(name);
+        if (!isRealKey(process.env[envVar])) missingEnvVars.add(envVar);
+      }
+    }
+    if (missingEnvVars.size > 0) {
+      console.error(`[xiaobei] ${Array.from(missingEnvVars).join(", ")} missing — cannot render openclaw.json`);
+      process.exit(1);
+    }
+
     let updated = false;
     // Preserve explicit settings in existing volumes when retiring the env patch.
     const template = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
@@ -171,8 +191,10 @@ render_awk_api_key() {
       }
     }
 
-    for (const [name, provider] of Object.entries(providers)) {
-      if (provider && typeof provider.apiKey === "string" && provider.apiKey !== key) {
+    for (const [name, provider] of providerEntries) {
+      const envVar = providerEnvVar(name);
+      const key = process.env[envVar];
+      if (provider && typeof provider.apiKey === "string" && isRealKey(key) && provider.apiKey !== key) {
         provider.apiKey = key;
         updated = true;
       }
