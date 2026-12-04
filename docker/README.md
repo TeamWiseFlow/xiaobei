@@ -20,6 +20,7 @@ cp docker/.env.example docker/.env
 
 # 3. 编辑 docker/.env，填入你的 AWK_API_KEY（阿里云百炼 token）
 #    AWK_API_KEY=sk-xxxxxxxxxxxxxxxx
+#    （如已切换为 config-templates/openclaw-opendesign-go.json，改为填 OPENDESIGN_GO_API_KEY）
 
 # ─── 切到 docker/ 下执行（compose 文件 + .env 自动加载都在这）──
 cd docker
