@@ -569,14 +569,6 @@ class NodriverHelper:
                 return True, cookies
             return False, {}
 
-        if self.platform == "bili":
-            cookies = await self._get_cookies()
-            sessdata = cookies.get("SESSDATA")
-            dede_user_id = cookies.get("DedeUserID")
-            if (sessdata and sessdata.value) or (dede_user_id and dede_user_id.value):
-                return True, cookies
-            return False, {}
-
         if self.platform == "ks":
             cookies = await self._get_cookies()
             login_keys = {
