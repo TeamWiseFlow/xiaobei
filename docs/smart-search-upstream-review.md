@@ -18,7 +18,6 @@
 | Bing/百度/夸克 | 分页以实际网页链接为准；夸克补 layout=html、page 与 tl_request；不承诺首页访问即可解除验证 | [Bing](https://github.com/searxng/searxng/blob/ad46ebd7d87666edb5f116c5b274b47f689ac6cd/searx/engines/bing.py)、[夸克](https://github.com/searxng/searxng/blob/ad46ebd7d87666edb5f116c5b274b47f689ac6cd/searx/engines/quark.py) |
 | GitHub | 公开仓库代码搜索仍要求登录；代码搜索与仓库搜索的排序/过滤规则分开 | [GitHub 文档](https://docs.github.com/en/search-github/github-code-search/about-github-code-search) |
 | 知乎 | 不把 search_v3 接口的类型、limit/offset、paging.next 当作网页分页/筛选保证 | [OpenCLI](https://github.com/jackwener/OpenCLI/blob/b06ab7780e73d3021e12e0f170086c2d55675776/clis/zhihu/search.js) |
-| B站 | 移除字幕 API 指导；WBI/search_type 与页面类别分开，页面卡片未显示的指标保留缺项 | [OpenCLI](https://github.com/jackwener/OpenCLI/blob/b06ab7780e73d3021e12e0f170086c2d55675776/clis/bilibili/search.js) |
 | YouTube | 保留已匹配的 sp 筛选值，明确仅一个 sp；补新旧卡片/Shorts 结构和不能用接口续查的约束 | [OpenCLI](https://github.com/jackwener/OpenCLI/blob/b06ab7780e73d3021e12e0f170086c2d55675776/clis/youtube/search.js) |
 | LinkedIn/Reddit/雪球 | 固定 profile 与真实登录核验，实际页面控件/DOM 提取；API 参数不冒充页面规则 | [LinkedIn](https://github.com/jackwener/OpenCLI/blob/b06ab7780e73d3021e12e0f170086c2d55675776/clis/linkedin/people-search.js)、[Reddit](https://github.com/jackwener/OpenCLI/blob/b06ab7780e73d3021e12e0f170086c2d55675776/clis/reddit/search.js)、[雪球](https://github.com/jackwener/OpenCLI/blob/b06ab7780e73d3021e12e0f170086c2d55675776/clis/xueqiu/search.js) |
 | HN/V2EX/贴吧 | HN 按页面筛选；V2EX 去掉首页 ?q= 的假搜索入口；贴吧 pn 为从 1 开始的页码 | [HN](https://github.com/jackwener/OpenCLI/blob/b06ab7780e73d3021e12e0f170086c2d55675776/clis/hackernews/search.js)、[V2EX](https://github.com/jackwener/OpenCLI/blob/b06ab7780e73d3021e12e0f170086c2d55675776/clis/v2ex)、[贴吧](https://github.com/jackwener/OpenCLI/blob/b06ab7780e73d3021e12e0f170086c2d55675776/clis/tieba/search.js) |
@@ -126,7 +125,7 @@
 
 首次复核差集共 72 个平台 ID；部分已在本轮接入，当前规则以上方接入表为准。平台可能有多个域名或别名，未把同一服务的命令数量计作不同站点。
 
-已有站点规则的 OpenCLI 平台：amazon、arxiv、baidu-scholar、bilibili、gov-policy、hackernews、linkedin、reddit、reuters、tieba、wanfang、wikipedia、xueqiu、youtube、zhihu。
+已有站点规则的 OpenCLI 平台：amazon、arxiv、baidu-scholar、gov-policy、hackernews、linkedin、reddit、reuters、tieba、wanfang、wikipedia、xueqiu、youtube、zhihu。
 
 main 已有采集路由（不作为新站点自动增加）：douyin、xiaohongshu/rednote、tiktok、twitter、weibo、weixin；实际能力按 douyin-hunter、xhs-hunter、tiktok-hunter、x-hunter、weibo-hunter、wx-mp-hunter 的说明核验。
 

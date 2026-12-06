@@ -25,7 +25,7 @@ description: OSBI 情报记录数据库（SQLite）：已采集内容去重、�
 |------|------|------|
 | id | INTEGER PRIMARY KEY AUTOINCREMENT | 自增主键 |
 | source | TEXT NOT NULL | 信源（URL 或 平台-账号） |
-| source_type | TEXT NOT NULL | 信源类型（xhs/dy/ks/bilibili/fb/x/wb/wx-mp/web） |
+| source_type | TEXT NOT NULL | 信源类型（xhs/dy/ks/fb/x/wb/wx-mp/web） |
 | title | TEXT | 内容标题（如有） |
 | author | TEXT | 作者/发布者（如有） |
 | publish_date | TEXT | 发布日期（如有） |

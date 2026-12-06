@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # content-calibrator init — 为指定平台创建校准数据目录（baseline / audience / benchmark）
 # 用法: init.sh --platform <platform_id>
-#   platform_id: wx_mp | wx_channel | xhs | zhihu | bilibili | douyin | kuaishou | toutiao | youtube
+#   platform_id: wx_mp | wx_channel | xhs | zhihu | douyin | kuaishou | toutiao | youtube
 # 幂等：已存在的文件跳过。
 set -euo pipefail
 
@@ -16,7 +16,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-VALID_PLATFORMS="wx_mp wx_channel xhs zhihu bilibili douyin kuaishou toutiao youtube"
+VALID_PLATFORMS="wx_mp wx_channel xhs zhihu douyin kuaishou toutiao youtube"
 
 if [[ -z "$PLATFORM" ]]; then
   echo "用法: init.sh --platform <platform_id>"
@@ -26,7 +26,6 @@ if [[ -z "$PLATFORM" ]]; then
   echo "  wx_channel  微信视频号"
   echo "  xhs         小红书"
   echo "  zhihu       知乎"
-  echo "  bilibili    B站"
   echo "  douyin      抖音"
   echo "  kuaishou    快手"
   echo "  toutiao     今日头条"

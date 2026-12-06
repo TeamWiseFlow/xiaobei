@@ -27,19 +27,16 @@
 |------|------|------|------|
 | POST | `/sign/xhs/v2` | `{ version: 2, profile: "pc" | "creator", operation, inputs }` | 通用响应包络；`data` 内容由 `operation` 决定 |
 | POST | `/sign/douyin` | `{ queryString, postData?, ua? }` | `{ data: { a_bogus } }`（仅签名） |
-| POST | `/sign/bilibili/wbi` | `{ params, imgKey, subKey }` | `{ data: { wts, w_rid } }`（仅签名字段，client 合并到原参数） |
 
 **不提供 proxy 端点**：Relay 返回计算结果，平台业务请求由 client 直接发送。小红书 PC / Creator 需要签名的请求由 client 在发起平台请求前调用 `/sign/xhs/v2`；不要求所有小红书网络请求都调用 Relay。
 
 - douyin 只签 `a_bogus`（纯函数，client 自带 msToken/webid）；relay 不代发。
 - douyin vendor 有 init-once 全局状态，relay 每次签名 spawn 独立子进程隔离。
-- bilibili WBI 纯签名：`w_rid = md5(sortedQuery + mixinKey)`，`wts = floor(now/1000)`。relay 只算 `{wts, w_rid}`，**不拉 nav、不发任何平台请求**。`imgKey`/`subKey` 的拉取（`/x/web-interface/nav` → `data.wbi_img.{img_url,sub_url}` 文件名去扩展名）与缓存由 client 负责（对应上游 `sign.py` 的 `BilibiliPythonSigner` 在 client 侧）。client 拿 `{wts, w_rid}` 合并到原参数自行拼 URL 发请求。
 
 ## publish-relay（Phase 3）
 
 | 方法 | 路径 | 入参 | 出参 |
 |------|------|------|------|
-| POST | `/publish/bilibili` | `{ videoUrl, title, desc, tags, cover }` | `{ data: { bvid } }` |
 | POST | `/publish/douyin` | `{ videoUrl, title, tags }`（仅 API 逆向路线） | `{ data: { ... } }` |
 
 <!-- video-relay 已于 2026-07-04 整体取消。原端点说明保留仅作历史记录，下次 client 仓 review 后可删除。

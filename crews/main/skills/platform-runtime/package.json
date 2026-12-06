@@ -8,7 +8,10 @@
   "xiaobei": {
     "dependencyInstaller": {
       "script": "scripts/install-runtime.mjs",
-      "inputs": ["runtime-profile.json", "assets/xiaobei-platform-backend-0.3.3.tgz"]
+      "inputs": [
+        "runtime-profile.json",
+        "assets/xiaobei-platform-backend-0.3.4.tgz"
+      ]
     }
   }
 }

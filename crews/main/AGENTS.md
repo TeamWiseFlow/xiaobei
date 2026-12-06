@@ -65,7 +65,7 @@
 `published-track` 只负责记录、查询及指标写库；具体取数由各平台专家包的 engagement tool 执行。抖音发布和 engagement 均走 HTTP，与采集共用 douyin-login 的 API 会话，不读取浏览器 profile 或另存一套登录态。
 
 - `<platform>` 为平台代号，对照如下：
-> `微信公众号` → `wx_mp`；`微信视频号` → `wx_channel`；`小红书` → `xhs`; `抖音` → `douyin`；`TikTok` → `tiktok`；`bilibili（b站）` → `bilibili`；`快手` → `kuaishou`；`知乎` → `zhihu`; `twitter/推特/X` → `twitter`；`微博` → `weibo`；`YouTube` → `youtube`.
+> `微信公众号` → `wx_mp`；`微信视频号` → `wx_channel`；`小红书` → `xhs`; `抖音` → `douyin`；`TikTok` → `tiktok`；`快手` → `kuaishou`；`知乎` → `zhihu`; `twitter/推特/X` → `twitter`；`微博` → `weibo`；`YouTube` → `youtube`.
 - 发布记录义务：除用户明确要求或特殊说明不记录外，发布成功后一律调 `published-track record` 记录。
 
 **平台运营文件夹**：对于每一个启动运营的平台，在 Workspace 根按平台代号单独建一个文件夹（如 `wx_mp/`、`xhs/`、`douyin/`），该平台的运营数据全部收纳其中：`ref/` 参考材料、`outputs/` 成片与素材等产出物，以及上表的结构化数据子目录（`dna/`、`calibration/`）。各子目录专款专用，不混放。

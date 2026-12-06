@@ -137,7 +137,6 @@ login-manager check douyin   # wrapper 在 PATH 中
 | awk-img-gen | scripts/gen.py | wrapper → py |
 | wxwork-drive | scripts/drive.py | wrapper → py |
 | youtube-publish | scripts/publish_youtube.py | wrapper → py |
-| bilibili-publish | scripts/publish_bilibili.py | wrapper → py |
 | design-system-picker | scripts/pick.sh | wrapper → sh |
 | init-workspace | scripts/init.sh | wrapper → sh |
 | ~~manim-explainer~~ | scripts/render-manim.sh | wrapper → sh（**2026-09-10 技能删除**，wrapper 与 bin 软链由 `expose_skill_wrappers` 的悬挂清理回收） |

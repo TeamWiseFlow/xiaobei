@@ -79,44 +79,6 @@ CREATE TABLE IF NOT EXISTS pub_zhihu (
   updated_at TEXT DEFAULT (strftime('%Y-%m-%d %H:%M:%S','now','localtime'))
 );
 
--- B站
-CREATE TABLE IF NOT EXISTS pub_bilibili (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  title TEXT NOT NULL,
-  content_type TEXT NOT NULL CHECK(content_type IN ('article','video','post')),
-  source_folder TEXT NOT NULL,
-  publish_url TEXT,
-  publish_date TEXT NOT NULL,
-  distribute_status INTEGER NOT NULL DEFAULT 0,
-  plays INTEGER DEFAULT 0,
-  danmaku INTEGER DEFAULT 0,
-  likes INTEGER DEFAULT 0,
-  coins INTEGER DEFAULT 0,
-  favorites INTEGER DEFAULT 0,
-  shares INTEGER DEFAULT 0,
-  comments INTEGER DEFAULT 0,
-  top_comment TEXT,
-  notes TEXT,
-  dna_id TEXT,
-  account TEXT,
-  perf_evaluated INTEGER DEFAULT 0,
-  cal_enabled INTEGER DEFAULT 0,
-  cal_score_er INTEGER,
-  cal_score_hp INTEGER,
-  cal_score_sr INTEGER,
-  cal_score_ql INTEGER,
-  cal_score_na INTEGER,
-  cal_score_ab INTEGER,
-  cal_score_pv INTEGER,
-  cal_composite REAL,
-  cal_rubric_version TEXT,
-  cal_scored_at TEXT,
-  cal_bias_signals TEXT,
-  cal_bump_evaluated INTEGER DEFAULT 0,
-  created_at TEXT DEFAULT (strftime('%Y-%m-%d %H:%M:%S','now','localtime')),
-  updated_at TEXT DEFAULT (strftime('%Y-%m-%d %H:%M:%S','now','localtime'))
-);
-
 -- 抖音
 CREATE TABLE IF NOT EXISTS pub_douyin (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

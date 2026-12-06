@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # query-metrics.sh — 从 published-track DB 查询某篇内容的互动指标
 # 用法: query-metrics.sh --platform <platform> --source-folder <folder>
-# platform 对应 published-track 的平台 ID（wx_mp/xhs/zhihu/bilibili/douyin/kuaishou/toutiao/juejin/twitter/facebook/instagram/tiktok/youtube/pinterest/threads/wxwork_moments）
+# platform 对应 published-track 的平台 ID（wx_mp/xhs/zhihu/douyin/kuaishou/toutiao/juejin/twitter/facebook/instagram/tiktok/youtube/pinterest/threads/wxwork_moments）
 set -euo pipefail
 
 WORKSPACE="$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )/../../.." &> /dev/null && pwd )"
@@ -20,7 +20,7 @@ done
 
 if [[ -z "$PLATFORM" || -z "$SOURCE_FOLDER" ]]; then
   echo "用法: query-metrics.sh --platform <platform> --source-folder <folder>"
-  echo "  platform: wx_mp | wx_channel | xhs | zhihu | bilibili | douyin | kuaishou | toutiao | juejin | twitter | facebook | instagram | tiktok | youtube | pinterest | threads | wxwork_moments"
+  echo "  platform: wx_mp | wx_channel | xhs | zhihu | douyin | kuaishou | toutiao | juejin | twitter | facebook | instagram | tiktok | youtube | pinterest | threads | wxwork_moments"
   exit 1
 fi
 

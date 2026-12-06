@@ -6,7 +6,6 @@ Data source: AiToEarn v2.4 draft-generation-platforms.ts + our own publishing ex
 
 Usage:
     python3 validate_content.py --platform twitter --title "..." --desc "..." --topics "a,b,c"
-    python3 validate_content.py --platform bilibili --title "..." --desc "..." --video-duration 120
 """
 
 import argparse
@@ -45,7 +44,6 @@ TEXT_CONSTRAINTS: dict[str, TextConstraint] = {
     "tiktok":       TextConstraint(desc_max=2200, topics_max=5),
     "instagram":    TextConstraint(desc_max=2200),
     "douyin":       TextConstraint(title_max=30, topics_max=5),
-    "bilibili":     TextConstraint(title_max=80, title_required=True, desc_max=250, topics_max=10, topics_min=1),
     "youtube":      TextConstraint(title_max=100, title_required=True, desc_max=5000, desc_required=True),
     "twitter":      TextConstraint(desc_max=280, desc_required=True),
     "facebook":     TextConstraint(desc_max=5000),
@@ -67,7 +65,6 @@ MEDIA_CONSTRAINTS: dict[str, MediaConstraint] = {
     "tiktok":       MediaConstraint(video=VideoConstraint(min_duration=3, max_duration=600), image_max=10),
     "instagram":    MediaConstraint(video=VideoConstraint(min_duration=5, max_duration=900), image_max=10),
     "douyin":       MediaConstraint(video=VideoConstraint(max_duration=900, supported_ratios=["9:16","16:9","1:1"]), image_max=9),
-    "bilibili":     MediaConstraint(video=VideoConstraint()),
     "youtube":      MediaConstraint(video=VideoConstraint(max_duration=43200)),
     "twitter":      MediaConstraint(image_max=4),
     "facebook":     MediaConstraint(video=VideoConstraint(min_duration=3, max_duration=14400), image_max=10),
@@ -168,7 +165,7 @@ def validate(platform: str,
 
 def main():
     parser = argparse.ArgumentParser(description="Validate content against platform constraints")
-    parser.add_argument("--platform", required=True, help="Platform ID (e.g. twitter, bilibili, xhs)")
+    parser.add_argument("--platform", required=True, help="Platform ID (e.g. twitter, xhs)")
     parser.add_argument("--title", default=None, help="Content title")
     parser.add_argument("--desc", default=None, help="Content description/caption")
     parser.add_argument("--topics", default=None, help="Comma-separated topics/tags")

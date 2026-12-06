@@ -21,7 +21,6 @@ PLATFORM_LOGIN_URLS = {
     "ks": "https://www.kuaishou.com/",
     "wb": "https://weibo.cn/",
     "mp": "https://mp.weixin.qq.com/cgi-bin/loginpage",
-    "bili": "https://www.bilibili.com",
     "dy": "https://www.douyin.com",
     "xhs": "https://www.xiaohongshu.com",
     "zhihu": "https://www.zhihu.com/search?q=huawei&search_source=Guess&utm_content=search_hot&type=content",

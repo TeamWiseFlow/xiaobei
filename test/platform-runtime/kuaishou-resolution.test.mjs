@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eligible, resolvePreupload, consumeResolution } from './kuaishou-resolution.mjs';
+import { eligible, resolvePreupload, consumeResolution } from '../../crews/main/skills/platform-runtime/scripts/kuaishou-resolution.mjs';
 const receipt = { platform: 'kuaishou', state: 'unknown', account: 'default', user: { id: 'test-user' }, error: 'UPSTREAM', diagnostic: { detail: { result: 300043, request: { stage: 'upload_pre', method: 'POST', host: 'cp.kuaishou.com', path: '/rest/cp/works/v2/video/pc/upload/pre', status: 200 } } } };
 const evidence = { account: 'default', user_id: 'test-user', app_absence_confirmed: true, retry_authorized: true, relogin_completed: true, authorization_ref: 'unit-test-only', checked_at: '2026-11-30', operator: 'test' };
 async function fixture(fn) { const dir = await mkdtemp(join(tmpdir(), 'ks-resolution-test-')); try { await writeFile(join(dir, 'publish-result.kuaishou.json'), JSON.stringify(receipt)); await fn(dir); } finally { await rm(dir, { recursive: true, force: true }); } }
