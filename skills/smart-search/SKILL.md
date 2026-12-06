@@ -42,7 +42,7 @@ metadata:
 
 | 浏览器站点 | session / profile 名 |
 |---|---|
-| 通用搜索、知乎、B站、YouTube、Reddit、LinkedIn、雪球、GitHub、新闻、商品、学术、技术社区、政策，以及六类新增专业站点 | `default` |
+| 通用搜索、知乎、YouTube、Reddit、LinkedIn、雪球、GitHub、新闻、商品、学术、技术社区、政策，以及六类新增专业站点 | `default` |
 | 微信公众号已知文章、快手已知公开页面（尚无站内搜索规则） | `default` |
 | 抖音（仅不可使用 douyin-hunter 时） | `douyin` |
 | 小红书（仅不可使用 xhs-hunter 时） | `xhs-browse` |
@@ -68,7 +68,6 @@ camoufox-cli --persistent --json open '<按 sites/zhihu.md 生成的完整搜索
 |---|---|
 | 通用网页、新闻/图片搜索 | [Bing / 百度 / 夸克](sites/general.md) |
 | 中文问答 | [知乎](sites/zhihu.md) |
-| 视频、UP 主 | [B站](sites/bilibili.md) |
 | 视频、Shorts、频道、播放列表（先检查 youtube-hunter） | [YouTube](sites/youtube.md) |
 | 社区讨论 | [Reddit](sites/reddit.md) |
 | 仓库、代码、issues、用户 | [GitHub](sites/github.md) |

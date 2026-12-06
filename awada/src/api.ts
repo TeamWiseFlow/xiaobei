@@ -3,6 +3,15 @@ import { awadaCatalogView, awadaKnownAction, awadaTransportAction } from "./acti
 import { assertAwadaPublicAction, awadaTranscriptionAction } from "./action-policy.js";
 import { awadaDriveSendAction, awadaDriveSendRequest } from "./drive.js";
 import {
+  awadaOperationResultVersion,
+  cachedAwadaOperationResult,
+  claimAwadaResultQuery,
+  deferAwadaResultQueries,
+  isAwadaOperationTerminal,
+  observeAwadaOperationResult,
+  waitForAwadaOperationUpdate,
+} from "./operation-results.js";
+import {
   awadaOperationView,
   awadaPublicValue,
   awadaTechnicalText,
@@ -82,6 +91,7 @@ export class AwadaApiError extends Error {
     public readonly code: string,
     message: string,
     public readonly status = 0,
+    public readonly retryAfterMs?: number,
   ) {
     super(`awada ${awadaTechnicalText(code)}: ${awadaTechnicalText(message)}`);
     this.code = awadaTechnicalText(code);
@@ -131,10 +141,19 @@ export async function awadaRequest<T>(
     response.data === undefined ||
     response.data === null
   ) {
+    const retryAfter = res.headers.get("retry-after");
+    const retryAfterMs = retryAfter
+      ? /^\d+(?:\.\d+)?$/.test(retryAfter)
+        ? Number(retryAfter) * 1000
+        : Date.parse(retryAfter) - Date.now()
+      : undefined;
+    const cooldownMs = Number.isFinite(retryAfterMs) ? Math.max(1000, retryAfterMs!) : 5000;
+    if (res.status === 429) deferAwadaResultQueries(credentials, cooldownMs);
     throw new AwadaApiError(
       response.error?.code ?? `HTTP_${res.status}`,
       response.error?.message ?? res.statusText,
       res.status,
+      res.status === 429 ? cooldownMs : undefined,
     );
   }
   return response.data;
@@ -209,39 +228,102 @@ export async function getAwadaOperation(
   id: string,
   signal?: AbortSignal,
 ) {
-  const result = await awadaRequest<OperationResult>(
-    credentials,
-    `/operations/${encodeURIComponent(id)}`,
-    {
-      signal,
-    },
-  );
-  return awadaPublicValue(result) as OperationResult;
+  // Explicit result reads refresh the original operation; old cached receipts cannot reconcile it.
+  const afterVersion = awadaOperationResultVersion(credentials, id);
+  while (true) {
+    signal?.throwIfAborted();
+    const cached = cachedAwadaOperationResult(credentials, id, afterVersion);
+    if (cached && isAwadaOperationTerminal(cached))
+      return awadaPublicValue(cached) as OperationResult;
+    const delayMs = claimAwadaResultQuery(credentials);
+    if (!delayMs) break;
+    await waitForAwadaOperationUpdate(credentials, id, delayMs, { signal, afterVersion });
+  }
+  const readAbort = new AbortController();
+  const observerAbort = new AbortController();
+  const readSignal = AbortSignal.any([readAbort.signal, ...(signal ? [signal] : [])]);
+  const observerSignal = AbortSignal.any([observerAbort.signal, ...(signal ? [signal] : [])]);
+  try {
+    const result = await Promise.race([
+      awadaRequest<OperationResult>(credentials, `/operations/${encodeURIComponent(id)}`, {
+        signal: readSignal,
+      }).then((result) => {
+        const concurrent = cachedAwadaOperationResult(credentials, id, afterVersion);
+        const observed = observeAwadaOperationResult(credentials, id, result);
+        // A fresh explicit read reports its HTTP result unless a newer terminal event raced it.
+        return concurrent && isAwadaOperationTerminal(concurrent) ? observed : result;
+      }),
+      waitForAwadaOperationUpdate(credentials, id, 30_000, {
+        signal: observerSignal,
+        terminalOnly: true,
+        afterVersion,
+      }).then(() => {
+        const pushed = cachedAwadaOperationResult(credentials, id, afterVersion);
+        if (!pushed || !isAwadaOperationTerminal(pushed))
+          throw new Error("Awada result query timed out");
+        return pushed;
+      }),
+    ]);
+    return awadaPublicValue(result) as OperationResult;
+  } finally {
+    readAbort.abort();
+    observerAbort.abort();
+  }
 }
 
-/** Wait for execution, never resubmit an accepted or uncertain provider write. */
+/** Prefer pushed results; sparse reads recover missed events without replaying writes. */
 export async function waitForAwadaOperation(
   credentials: GatewayCredentials,
   id: string,
   options: { timeoutMs?: number; signal?: AbortSignal } = {},
 ) {
-  const deadline = Date.now() + (options.timeoutMs ?? 30_000);
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  if (!Number.isFinite(timeoutMs)) throw new Error("Awada result timeoutMs must be finite");
+  if (timeoutMs <= 0) return getAwadaOperation(credentials, id, options.signal);
+  const afterVersion =
+    cachedAwadaOperationResult(credentials, id)?.state === "unknown"
+      ? awadaOperationResultVersion(credentials, id)
+      : 0;
+  const deadline = Date.now() + timeoutMs;
+  let nextQueryAt = Date.now() + Math.min(2000, timeoutMs / 2);
+  let intervalMs = 5000;
+  let lastResult: OperationResult | undefined;
   while (true) {
-    const result = await getAwadaOperation(credentials, id, options.signal);
-    if (["succeeded", "failed", "unknown"].includes(result.state) || Date.now() >= deadline)
-      return result;
-    await new Promise<void>((resolve, reject) => {
-      const onAbort = () => {
-        clearTimeout(timer);
-        reject(options.signal?.reason);
-      };
-      const timer = setTimeout(() => {
-        options.signal?.removeEventListener("abort", onAbort);
-        resolve();
-      }, 500);
-      if (options.signal?.aborted) onAbort();
-      else options.signal?.addEventListener("abort", onAbort, { once: true });
-    });
+    options.signal?.throwIfAborted();
+    lastResult = cachedAwadaOperationResult(credentials, id, afterVersion) ?? lastResult;
+    if (lastResult && isAwadaOperationTerminal(lastResult))
+      return awadaPublicValue(lastResult) as OperationResult;
+    if (Date.now() >= deadline)
+      return awadaPublicValue(
+        lastResult ?? { operationId: id, state: "unknown" },
+      ) as OperationResult;
+    if (Date.now() < nextQueryAt) {
+      await waitForAwadaOperationUpdate(
+        credentials,
+        id,
+        Math.min(nextQueryAt, deadline) - Date.now(),
+        { signal: options.signal, afterVersion },
+      );
+      continue;
+    }
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), deadline - Date.now());
+    try {
+      lastResult = await getAwadaOperation(
+        credentials,
+        id,
+        AbortSignal.any([timeout.signal, ...(options.signal ? [options.signal] : [])]),
+      );
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      if (!timeout.signal.aborted && !(error instanceof AwadaApiError && error.status === 429))
+        throw error;
+      // A throttled GET says nothing about the original write. Keep waiting for its result.
+    } finally {
+      clearTimeout(timer);
+    }
+    nextQueryAt = Date.now() + intervalMs;
+    intervalMs = Math.min(15_000, intervalMs * 2);
   }
 }
 

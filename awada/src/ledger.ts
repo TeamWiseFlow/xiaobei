@@ -18,6 +18,9 @@ const credentialScope = (credentials: GatewayCredentials) =>
     24,
   );
 
+export const awadaSubmissionNamespace = (credentials: GatewayCredentials) =>
+  `submissions-${credentialScope(credentials)}`;
+
 export function awadaSessionOwner(context: {
   agentId?: string;
   sessionId?: string;
@@ -88,9 +91,8 @@ export async function withAwadaSubmissionLedger(
     if (owner) throw new Error("Awada session submission requires persistent runtime state");
     return submit(); // Standalone API consumers own their persistence.
   }
-  const scope = credentialScope(credentials);
   const store = runtime.state.openKeyedStore<Submission>({
-    namespace: `submissions-${scope}`,
+    namespace: awadaSubmissionNamespace(credentials),
     maxEntries: 20_000,
     overflowPolicy: "reject-new",
   });

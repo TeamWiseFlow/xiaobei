@@ -12,7 +12,7 @@ metadata:
 
 # published-track — 发布记录追踪
 
-统一管理所有平台（微信公众号、微信视频号、知乎、B站、抖音、快手、小红书、微博、今日头条、掘金、Twitter/X、Facebook、Instagram、TikTok、YouTube、Pinterest、Threads）的发布记录与互动数据。
+统一管理所有平台（微信公众号、微信视频号、知乎、抖音、快手、小红书、微博、今日头条、掘金、Twitter/X、Facebook、Instagram、TikTok、YouTube、Pinterest、Threads）的发布记录与互动数据。
 
 > 企业微信朋友圈不纳入追踪记录（无公开 URL、互动数据无法自动获取、运营复盘价值低），发布后不调 `record.sh`。
 
@@ -37,7 +37,6 @@ published-track init-db
 | 微信公众号 | `pub_wx_mp` | article/post | reads, shares, favorites, likes, comments |
 | 微信视频号 | `pub_wx_channel` | video | plays, likes, comments, shares, favorites |
 | 知乎 | `pub_zhihu` | article/post | views, upvotes, comments, favorites |
-| B站 | `pub_bilibili` | video | plays, danmaku, likes, coins, favorites, shares, comments |
 | 抖音 | `pub_douyin` | video/post | 本人作品 plays；likes, comments, shares, favorites；deep_metrics 保留历史值或用户补录 |
 | 快手 | `pub_kuaishou` | video | plays, likes, comments, shares |
 | 小红书 | `pub_xhs` | video/post | views, likes, favorites, comments, shares；deep_metrics / deep_captured_at / deep_source；fan_portrait（单篇画像 JSON） |
@@ -45,7 +44,7 @@ published-track init-db
 | TikTok | `pub_tiktok` | video/post | plays, likes, comments, favorites, shares |
 | 微博 | `pub_weibo` | post/video | views, likes, comments, favorites, shares（字段存在不代表接口可自动取得） |
 
-`--platform` 取「表名」去掉 `pub_` 前缀，如 `wx_mp`、`wx_channel`、`xhs`、`bilibili`。
+`--platform` 取「表名」去掉 `pub_` 前缀，如 `wx_mp`、`wx_channel`、`xhs`。
 
 `published-track query --platform <平台> --id <数据库行ID>` 可读取单条记录，供 engagement 精确核对账号与完整发布链接。
 
@@ -116,7 +115,7 @@ published-track record \
 
 ### 流程 2A·平台专家工具取数
 
-本技能只负责发布记录、查询和 `update-metrics` 写库。按平台使用专家包内的取数工具：抖音 `douyin-engagement`、小红书 `xhs-engagement`、微信公众号 `wx-mp-engagement`、微信视频号 `wx-channel-engagement`。各工具按作品 ID 或发布记录行 ID 匹配并写库；不要从公开作品的缺失字段推断零值。B站、快手及其余平台由用户提供数据时再调用 `update-metrics` 补录。
+本技能只负责发布记录、查询和 `update-metrics` 写库。按平台使用专家包内的取数工具：抖音 `douyin-engagement`、小红书 `xhs-engagement`、微信公众号 `wx-mp-engagement`、微信视频号 `wx-channel-engagement`。各工具按作品 ID 或发布记录行 ID 匹配并写库；不要从公开作品的缺失字段推断零值。快手及其余平台由用户提供数据时再调用 `update-metrics` 补录。
 
 平台接口、登录、作品匹配、分页和字段来源由各专家包的 engagement tool 管理，本技能不发起平台请求，也不保留取数脚本。仅将工具实际返回的字段写入；缺项不补零，失败保留旧值。库内默认零与历史值不代表本次采集结果。`deep_metrics`、`deep_captured_at`、`deep_source` 保存工具提供的深指标 JSON、采集时间和来源，每次只保留最新值。
 
@@ -183,9 +182,9 @@ published-track check-published \
 
 ## 与发布技能的配合
 
-所有发布技能（wx-mp-publisher、xhs-publish、gaoqian-article、wechat-channels-publish、bilibili-publish 等）的流程统一为 **发布 → 记录**（`published-track record` 带 `--account`；DNA 关联经 `dna-meta.json` 自动建立）。各技能 SKILL.md 的"发布记录"段标注此要求，主 agent 无需额外提醒。
+所有发布技能（wx-mp-publisher、xhs-publish、gaoqian-article、wechat-channels-publish 等）的流程统一为 **发布 → 记录**（`published-track record` 带 `--account`；DNA 关联经 `dna-meta.json` 自动建立）。各技能 SKILL.md 的"发布记录"段标注此要求，主 agent 无需额外提醒。
 
-**平台代号对照**：`wx-mp-publisher`/`sync-from-mp` → `wx_mp`；`wechat-channels-publish` → `wx_channel`；`xhs-publish` → `xhs`; `douyin-publish` → `douyin`；`bilibili-publish` → `bilibili`；`kuaishou-publish` → `kuaishou`; `twitter-post` → `twitter`；`weibo-publish` → `weibo`；YouTube 手动发布后记录 → `youtube`，本人取数使用 `expert-youtube` 的 `youtube-engagement`。知乎仅保留历史记录与查询，不再提供发布技能。
+**平台代号对照**：`wx-mp-publisher`/`sync-from-mp` → `wx_mp`；`wechat-channels-publish` → `wx_channel`；`xhs-publish` → `xhs`; `douyin-publish` → `douyin`；`kuaishou-publish` → `kuaishou`; `twitter-post` → `twitter`；`weibo-publish` → `weibo`；YouTube 手动发布后记录 → `youtube`，本人取数使用 `expert-youtube` 的 `youtube-engagement`。知乎仅保留历史记录与查询，不再提供发布技能。
 
 ## 平台启用状态与定时取数
 

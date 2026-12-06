@@ -21,7 +21,6 @@ PLATFORM_LOGIN_URLS = {
     "ks": "https://www.kuaishou.com/",
     "wb": "https://weibo.cn/",
     "mp": "https://mp.weixin.qq.com/cgi-bin/loginpage",
-    "bili": "https://www.bilibili.com",
     "dy": "https://www.douyin.com",
     "xhs": "https://www.xiaohongshu.com",
     "zhihu": "https://www.zhihu.com/search?q=huawei&search_source=Guess&utm_content=search_hot&type=content",
@@ -567,14 +566,6 @@ class NodriverHelper:
             current_web_session = cookies.get("z_c0")
             if current_web_session and current_web_session.value:
                 wis_logger.info(f"zhihu login success, z_c0: {current_web_session.value}")
-                return True, cookies
-            return False, {}
-
-        if self.platform == "bili":
-            cookies = await self._get_cookies()
-            sessdata = cookies.get("SESSDATA")
-            dede_user_id = cookies.get("DedeUserID")
-            if (sessdata and sessdata.value) or (dede_user_id and dede_user_id.value):
                 return True, cookies
             return False, {}
 

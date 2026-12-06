@@ -24,7 +24,7 @@ description: BD 线索与互动记录数据库（SQLite）：已探索创作者�
 | 字段 | 类型 | 说明 |
 |------|------|------|
 | id | INTEGER PRIMARY KEY AUTOINCREMENT | 自增主键 |
-| platform | TEXT NOT NULL | 平台标识（xhs/dy/ks/bilibili/fb/x/wb） |
+| platform | TEXT NOT NULL | 平台标识（xhs/dy/ks/fb/x/wb） |
 | creator_id | TEXT NOT NULL | 平台上的创作者 ID |
 | nickname | TEXT | 创作者昵称 |
 | homepage_url | TEXT NOT NULL | 创作者主页 URL |

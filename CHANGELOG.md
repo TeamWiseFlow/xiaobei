@@ -1,3 +1,10 @@
+# v5.8.3
+
+- **完善 Awada 回复处理**：合并尚未发送的相邻回复，保留接替关系；优先等待服务端回执推送，减少重复查询，并拦截面向客户的内部送达诊断提示。
+- **补齐字幕制作流程**：支持从 TTS 字级时间码生成 ASS 字幕、预览和烧录，校验文字、时间轴与排版。
+- **修复安装与升级**：替换过时的程序目录，保留用户状态和浏览器缓存，修正 Windows 平台运行库导入并同步全局技能；保留已批准的后台维护作用域补丁。
+- **整理内置集成**：移除已退役的第三方平台入口、规则和说明，保留用户历史数据库及通用查询行为；内部平台运行库维护版本更新至 0.3.4，随发行包提供归档及校验文件。
+
 # v5.8.2
 
 - **升级至 OpenClaw 2026.10 LTS**。锁定官方 Gateway Extended Stable **2026.10.33**，包含长会话内存、消息重连和升级恢复修复。小贝继续构建 Gateway 和 Web Control UI。 [OpenClaw 发布说明](https://github.com/openclaw/openclaw/releases/tag/v2026.10.33)
@@ -76,7 +83,7 @@
 ### 平台职责与视频分析
 
 - `expert-douyin` / `expert-xhs` / `expert-tiktok` / `expert-kuaishou` / `expert-twitter` 聚焦创作、发布、本人作品数据与创作者服务；私信及其他互动写操作、竞争对手直播调研与直播间互动统一收进 `expert-bd`，直播 workflow 按调研与互动拆分。内容搜索、账号/作品/评论读取、互动提醒与媒体下载由对应平台的一级 hunter 提供，以各平台已实现接口为准。
-- `viral-chaser` 改为编排 hunter 取资料与下载，再用本地 analyzer 提取音频、公共 ASR 转写和全片关键帧；删除 analyzer 内的登录、探活、链接解析与下载链路。支持抖音、小红书、TikTok、快手、X、微博视频，不再支持 B 站链接；图文由 hunter 下载、对应平台专家 workflow 分析。
+- `viral-chaser` 改为编排 hunter 取资料与下载，再用本地 analyzer 提取音频、公共 ASR 转写和全片关键帧；删除 analyzer 内的登录、探活、链接解析与下载链路。支持抖音、小红书、TikTok、快手、X、微博视频；图文由 hunter 下载、对应平台专家 workflow 分析。
 - 公共 `smart-search` 将抖音、小红书、TikTok、快手、X、微博和微信公众号路由到对应 hunter；微信视频号暂未提供搜索与取内容方案。`published-track` 只管理发布记录、查询与指标入库，各平台 engagement 工具负责取数后回填。
 
 ### TikTok、快手、X 与微博能力扩展
@@ -489,7 +496,7 @@
 ### Selfmedia Operator 视频制作与分发能力
 
 - **一站式短视频制作**：`video-product` 技能支持文章链接、追爆报告、文字主题、本地文件等多种输入，自动生成脚本 → 逐段生成视频素材（声画同出）→ FFmpeg 合成成片。直连火山引擎 Seedance（doubao-seedance-2.0 系列）与阿里云百炼 Wan2.7-HappyHorse（happyhorse-1.1 系列）端点，按平台自动 fallback
-- **视频分发**：新增微信视频号发布（`wechat-channels-publish`，处理 wujie shadow DOM），结合既有的小红书、抖音、Twitter/X、B站、快手等平台，实现短视频制作 → 多平台分发的闭环
+- **视频分发**：新增微信视频号发布（`wechat-channels-publish`，处理 wujie shadow DOM），结合既有的小红书、抖音、Twitter/X、快手等平台，实现短视频制作 → 多平台分发的闭环
 - **两个剪辑辅助技能**：
   - `de-mouth`：口播视频去口误，自动识别并删除静音、语气词、卡顿词、重复句、残句，输出干净视频 + 字幕 + 剪映草稿
   - `highlight-clipper`：从本地视频中通过 ASR 转录 + 文本分析自动提取高光片段，剪辑输出多段短视频
@@ -582,7 +589,7 @@
 - 新增 `wx-mp-publish` 技能：**支持将微信公众号文章自动排版并直接推送至草稿箱**，实现从内容生产到公众号发布的一站式闭环
 - 新增 `t2video`（简单视频制作）技能：一站式短视频生产，整合 TTS 语音合成 + 素材搜集 + FFmpeg 组装
 - 新增 `highlight-clipper`（高光时刻视频制作）技能：支持从给定视频文件（录屏）中按语音自动剪辑高光时刻短视频
-- 大幅完善多平台发布技能，新增/增强支持：小红书（API 方式）、抖音、B站、快手、YouTube、TikTok、Instagram、Facebook、Threads、Pinterest 等
+- 大幅完善多平台发布技能，新增/增强支持：小红书（API 方式）、抖音、快手、YouTube、TikTok、Instagram、Facebook、Threads、Pinterest 等
 
 ### Officials Addon 新crew 
 

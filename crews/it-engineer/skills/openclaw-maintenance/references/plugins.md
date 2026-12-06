@@ -8,7 +8,7 @@
 - 返回 restartRequired 时，新注册状态不证明编辑后的代码已加载；在已授权范围内按部署的服务管理器重启。Linux user systemd、macOS、Windows、Docker 的入口不同，不硬编码本机 unit。
 - queued behind retained/admitted work 或 drain 超时，表示替换可能未完成，旧代可继续服务。核对未结束的工作；只有确认会自然结束且任务预算允许时才等待，不无界 `--wait` 或反复 reload。不能据此宣布“所有运行中插件必须重启”。不通过 disable/enable 强退来绕过持有任务。
 
-Awada 同名本地命令的 handler 内容每次调用会重读 commands.json；新增/删除名称或注册元数据需要正常插件替换。`openclaw gateway call commands.list` 可核对注册；静默成功的 handler 按原生回复协议返回 `{"text":"NO_REPLY"}`，不要用 `{}` 引发无可见回复兜底。不要为验证命令而触发真实客户动作。
+Awada 同名本地命令的 handler 内容每次调用会重读 commands.json；新增/删除名称或注册元数据需要正常插件替换。`openclaw gateway call commands.list` 可核对注册。需要通知命令发起人时，由 handler 返回 `{"text":"处理报告"}`，交标准回复链路发送并跟踪回执；不要在脚本里另发同一份通知后返回 `NO_REPLY`。明确命令和私聊通常要求有可见回复，`NO_REPLY` 或 `{}` 不能代替已回复的事实；仅在该轮确实允许静默时使用静默协议。不要为验证命令而触发真实客户动作。
 
 `openclaw channels status` 与主日志可协助核对加载及连接，默认 warn 日志不记录全部成功 INFO 行。插件渠道的 `channels logs --channel` 若报 Unknown channel，先核对当前 CLI 的渠道目录支持，不据此认定渠道配置消失。配置、连接与实号业务回执分别报告；Awada 业务能力和交付依对应技能，不检查或选择底层平台代次。
 

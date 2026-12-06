@@ -462,6 +462,83 @@ tarball_url() {
     echo "https://github.com/$WISEFLOW_REPO/releases/download/$XIAOBEI_TAG/$asset"
 }
 
+# Replace shipped program trees as a unit so removed skill manifests, workspaces
+# and compiled files cannot survive. Keep tools and runtime data in place.
+extract_clean_program() {
+    local archive="$1"
+    local managed=(bin openclaw browser crews skills awada scripts config-templates)
+    local directory
+    if [[ -e "$WISEFLOW_ROOT/.git" || -e "$WISEFLOW_ROOT/openclaw/.git" ]]; then
+        ui_error "Refusing to replace a source checkout: $WISEFLOW_ROOT; choose another XIAOBEI_HOME"
+        return 1
+    fi
+    for directory in "${managed[@]}"; do
+        if [[ -L "$WISEFLOW_ROOT/$directory" ]]; then
+            ui_error "Refusing to replace a linked program directory: $WISEFLOW_ROOT/$directory"
+            return 1
+        fi
+    done
+    local backup
+    backup="$(mktemp -d "$WISEFLOW_ROOT/.xiaobei-program-backup.XXXXXX")" || return 1
+    local moved=()
+    for directory in "${managed[@]}"; do
+        if [[ -e "$WISEFLOW_ROOT/$directory" ]]; then
+            if ! mv "$WISEFLOW_ROOT/$directory" "$backup/$directory"; then
+                local previous
+                for previous in "${moved[@]}"; do
+                    if ! mv "$backup/$previous" "$WISEFLOW_ROOT/$previous"; then
+                        ui_error "Program preparation failed; previous files retained at $backup"
+                        return 1
+                    fi
+                done
+                rmdir "$backup"
+                return 1
+            fi
+            moved+=("$directory")
+        fi
+    done
+    local extract_ok=1
+    if [[ "$TAR_EXT" == "tar.zst" ]]; then
+        tar --zstd -xf "$archive" -C "$WISEFLOW_ROOT" || extract_ok=0
+    else
+        tar -xzf "$archive" -C "$WISEFLOW_ROOT" || extract_ok=0
+    fi
+    local required
+    for required in openclaw.mjs package.json pnpm-lock.yaml pnpm-workspace.yaml; do
+        [[ -f "$WISEFLOW_ROOT/openclaw/$required" ]] || extract_ok=0
+    done
+    [[ -x "$WISEFLOW_ROOT/$PORTABLE_NODE" && -f "$WISEFLOW_ROOT/$PORTABLE_PNPM" ]] || extract_ok=0
+    if [[ "$extract_ok" -eq 1 ]]; then
+        # This is a download cache, not source. Reuse Chromium without keeping
+        # obsolete files from any of the program trees.
+        if [[ -d "$backup/browser/.browsers" && -d "$WISEFLOW_ROOT/browser" && ! -e "$WISEFLOW_ROOT/browser/.browsers" ]]; then
+            if ! mv "$backup/browser/.browsers" "$WISEFLOW_ROOT/browser/.browsers"; then
+                ui_warn "Program extracted; browser cache retained at $backup/browser/.browsers"
+                return 0
+            fi
+        fi
+        if ! rm -rf "$backup"; then
+            ui_warn "Program extracted; previous program cleanup incomplete: $backup"
+        fi
+        return 0
+    fi
+    for directory in "${managed[@]}"; do
+        if ! rm -rf "$WISEFLOW_ROOT/$directory"; then
+            ui_error "Cannot remove partial program files; previous files retained at $backup"
+            return 1
+        fi
+    done
+    for directory in "${moved[@]}"; do
+        if ! mv "$backup/$directory" "$WISEFLOW_ROOT/$directory"; then
+            ui_error "Extraction failed; previous program files retained at $backup"
+            return 1
+        fi
+    done
+    rmdir "$backup"
+    ui_error "Tarball extraction or validation failed; previous program directories restored"
+    return 1
+}
+
 download_and_extract_tarball() {
     local url; url="$(tarball_url)"
     local asset="xiaobei-${XIAOBEI_TAG}-${PLAT}.${TAR_EXT}"
@@ -499,22 +576,14 @@ download_and_extract_tarball() {
 
     mkdir -p "$WISEFLOW_ROOT"
     ui_info "Extracting to $WISEFLOW_ROOT ..."
-    local extract_ok=1
-    if [[ "$TAR_EXT" == "tar.zst" ]]; then
-        tar --zstd -xf "$tmp" -C "$WISEFLOW_ROOT" || extract_ok=0
-    else
-        tar -xzf "$tmp" -C "$WISEFLOW_ROOT" || extract_ok=0
-    fi
-    if [[ "$extract_ok" -ne 1 ]]; then
+    if ! extract_clean_program "$tmp"; then
         # 解压失败：缓存可能损坏/半下，删了重下一次再试（用户自带的 XIAOBEI_TARBALL 不删）
         if [[ -z "${XIAOBEI_TARBALL:-}" && -f "$cached" ]]; then
             ui_warn "解压失败，删损坏缓存重下..."
             rm -f "$cached"
-            download_file "$url" "$cached"
-            if [[ "$TAR_EXT" == "tar.zst" ]]; then
-                tar --zstd -xf "$cached" -C "$WISEFLOW_ROOT"
-            else
-                tar -xzf "$cached" -C "$WISEFLOW_ROOT"
+            if ! download_file "$url" "$cached" || ! extract_clean_program "$cached"; then
+                ui_error "Tarball retry failed; installation has not resumed"
+                return 1
             fi
         else
             ui_error "解压失败：$tmp"
@@ -542,6 +611,11 @@ pnpm_install_prod() {
     local registry; registry="$(npm_registry)"
     local node_bin_dir; node_bin_dir="$(dirname "$node")"
     ui_info "pnpm install --prod --frozen-lockfile（拉依赖 + native prebuilt，~30s-2min）"
+    # Prepare the runtime workspace before pnpm, including for older tarballs.
+    if [[ -f "$openclaw_dir/.xiaobei-plugins.json" && ! -e "$openclaw_dir/.git" ]]; then
+        run_required_step "Prepare bundled engine plugins" \
+            "$node" "$WISEFLOW_ROOT/scripts/openclaw-plugins.mjs" trim-distribution "$openclaw_dir"
+    fi
     # 把 portable node bin 前置到 PATH：esbuild/protobufjs/tlon-skill 等 postinstall
     # 跑 sh -c "node ..."，PATH 里没 node 就 command not found。本脚本卖点是无预装 Node，
     # 小白机无系统 node，必须显式前置 portable node，否则 postinstall 全挂。
@@ -1135,6 +1209,14 @@ bind_weixin_channel() {
     ui_warn "多次扫码未完成绑定。可后续手动跑：$claw channels login --channel openclaw-weixin"
 }
 
+setup_crew_templates() {
+    if [[ "${FORCE_RUNTIME:-false}" == "true" ]]; then set -- --force; else set --; fi
+    ui_stage "Setting up crew templates and global skills"
+    run_required_step "Synchronizing crew and global skills" \
+        env OPENCLAW_HOME="$OPENCLAW_HOME" XIAOBEI_BIN_DIR="$WISEFLOW_ROOT/bin" \
+        bash "$WISEFLOW_ROOT/scripts/setup-crew.sh" "$@"
+}
+
 main() {
     parse_args "$@"
     # 兼容既有 tarball：其资源安装器已支持此变量，统一默认到主程序缓存目录。
@@ -1170,9 +1252,9 @@ main() {
         ui_warn "检测到已有安装（$OPENCLAW_HOME/openclaw.json）→ 走更新路线，保留运行数据（传 --force 可强覆盖）"
     fi
 
-    # 步数总数按路线动态设：首装 12 步（含 config/crew/gateway），更新 11 步（自愈 config + 刷 program+restart）。
+    # 两条路线均同步 crew 和公共技能；更新仍保留已有用户正文。
     if [[ "$is_update" == "true" ]]; then
-        INSTALL_STAGE_TOTAL=11
+        INSTALL_STAGE_TOTAL=12
     else
         INSTALL_STAGE_TOTAL=12
     fi
@@ -1236,6 +1318,7 @@ main() {
         local finalize_args=(--root "$WISEFLOW_ROOT" --config "$OPENCLAW_HOME/openclaw.json" --skip-crew)
         [[ "$is_update" == "true" && "$SKIP_SERVICE" != "true" ]] && finalize_args+=(--stop-gateway)
         run_required_step "Finalizing pinned OpenClaw configuration" "$WISEFLOW_ROOT/$PORTABLE_NODE" "$WISEFLOW_ROOT/scripts/finalize-openclaw-upgrade.mjs" "${finalize_args[@]}"
+        setup_crew_templates
         if [[ "$SKIP_SERVICE" == "true" ]]; then
             ui_stage "Refreshing runtime environment"
         else
@@ -1254,16 +1337,7 @@ main() {
         [[ "$is_update" == "true" && "$SKIP_SERVICE" != "true" ]] && finalize_args+=(--stop-gateway)
         run_required_step "Finalizing pinned OpenClaw configuration" "$WISEFLOW_ROOT/$PORTABLE_NODE" "$WISEFLOW_ROOT/scripts/finalize-openclaw-upgrade.mjs" "${finalize_args[@]}"
 
-        ui_stage "Setting up crew templates"
-        if [[ -f "$WISEFLOW_ROOT/scripts/setup-crew.sh" ]]; then
-            local crew_force=""
-            [[ "$FORCE_RUNTIME" == "true" ]] && crew_force="--force"
-            OPENCLAW_HOME="$OPENCLAW_HOME" XIAOBEI_BIN_DIR="$WISEFLOW_ROOT/bin" \
-                bash "$WISEFLOW_ROOT/scripts/setup-crew.sh" $crew_force \
-                || ui_warn "setup-crew.sh 非零退出（可后续手动 --force 修复）"
-        else
-            ui_warn "setup-crew.sh 不在 tarball 内，跳过"
-        fi
+        setup_crew_templates
 
         # 交互收 AWK_API_KEY + 装 gateway daemon（不走 onboard，小白友好）
         ui_stage "Configuring API key and gateway"
@@ -1448,6 +1522,14 @@ load_env_vars_for_cli() {
     if [ -n "$_awk" ]; then export AWK_API_KEY="$_awk"; fi
 }
 
+# Installer-owned systemd files must not inherit a group-writable login umask.
+write_systemd_env_dropin() (
+    umask 077
+    local dropin_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/openclaw-gateway.service.d"
+    mkdir -p "$dropin_dir"
+    printf '[Service]\nEnvironmentFile=-%s\n' "$1" > "${dropin_dir}/10-env-file.conf"
+)
+
 # Linux：确保 30-wait-display.conf drop-in 存在（幂等）。
 # 背景：gateway 随 default.target 开机即启，早于桌面会话把 DISPLAY 登记进 user manager
 # 环境（systemd 不回填已运行服务）-> 重启机器后到下次 gateway 重启之间，整个 gateway
@@ -1455,7 +1537,8 @@ load_env_vars_for_cli() {
 # 无法启动。drop-in 让 gateway 启动前等 DISPLAY 出现：有桌面几秒内等到（检查本身毫秒级），
 # 无桌面 30s 超时放行（行为与不加一致）。openclaw 升级重写主 unit 不清 drop-in。
 # WSL2 场景不走此 drop-in（update.sh 已直接注 DISPLAY=:0 进 daemon.env，WSLg 恒定 :0）。
-ensure_systemd_wait_display_dropin() {
+ensure_systemd_wait_display_dropin() (
+    umask 077
     [ "$(uname -s)" = "Linux" ] || return 0
     command -v systemctl >/dev/null 2>&1 || return 0
     systemctl --user show-environment >/dev/null 2>&1 || return 0
@@ -1468,7 +1551,7 @@ ensure_systemd_wait_display_dropin() {
 ExecStartPre=/bin/sh -c 'i=0; while [ "$i" -lt 30 ]; do systemctl --user show-environment | grep -q "^DISPLAY=" && exit 0; sleep 1; i=$((i+1)); done; exit 0'
 DROPIN_EOF
     ui_success "systemd wait-display drop-in ensured (${dropin_dir}/30-wait-display.conf)"
-}
+)
 
 # 停掉运行中的 gateway（更新路线开头调，避免 pnpm 重写 node_modules 时文件句柄竞争卡死）。
 # 平台分支：Linux systemctl --user stop；Darwin openclaw gateway stop。无 service / 未运行则静默。
@@ -1642,10 +1725,7 @@ install_gateway_and_env() {
     if [ "$(uname -s)" = "Linux" ]; then
         # systemd drop-in 引用 daemon.env（必须在 daemon install 之前）
         if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
-            local svc="openclaw-gateway"
-            local dropin_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/${svc}.service.d"
-            mkdir -p "$dropin_dir"
-            printf '[Service]\nEnvironmentFile=-%s\n' "$systemd_env" > "${dropin_dir}/10-env-file.conf"
+            write_systemd_env_dropin "$systemd_env"
             ensure_systemd_wait_display_dropin
             ui_success "systemd drop-in created (will reload after daemon install)"
         fi

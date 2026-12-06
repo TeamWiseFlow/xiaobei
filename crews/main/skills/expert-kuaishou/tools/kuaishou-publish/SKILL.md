@@ -51,3 +51,17 @@ kuaishou-publish publish --video /绝对路径/video.mp4 --visibility private --
 兼容字段 `published:true` 表示已取得可记录的作品 ID。实际状态看 `result.publication` 的 `accepted`、`id_resolved`、`private`、`public`、`review_pending`、`playable`；null 表示未验证。`ownership_status:ownership_unverified` 表示主站登录 ID 与创作者作者 ID 的映射尚未验证，不能凭同昵称或跨命名空间字符串直接认定同号/错号。用户在 App 完成公开后，用 `kuaishou-engagement` 取本人作品核实并沿用原记录补充。
 
 失败时查看返回的 `diagnostic` 和收据中的 `error_message` / `diagnostic`：保留脱敏消息、平台 result、HTTP 状态、请求阶段与路径；不含原始响应正文或凭据。只有 `RISK_CONTROL` 或平台明确说明验证/风控时才按风控处理，裸 `UPSTREAM` 不能据此判断。私密作品核查使用 `kuaishou-engagement list` 的创作者会话；公开 hunter 列表为空不能证明提交失败。保留收据，不自行删除后重发。
+
+## upload_pre 300043 的受审计结案（2026-11-30）
+
+只有原收据明确为 unknown / UPSTREAM / upload_pre / 300043，且用户已在同账号 App 核实作品未出现、重新登录完成并明确授权重试时，才允许此本地结案入口。本人列表为空单独不足以结案；其他阶段和其他错误继续阻断。结案不发布、不删除原收据、不改账号凭据、无需重启 Gateway。
+
+1. 预览：
+   `kuaishou-publish resolve-preupload --source-folder DIR --account default`
+2. 在 DIR 写授权证据 JSON，字段：account、user_id、app_absence_confirmed:true、retry_authorized:true、relogin_completed:true、authorization_ref（真实授权来源）、checked_at（核查时间或来源已转述的时间）、operator。不得凭空声称自己执行过 App 核查。
+3. 带预览返回的原收据 SHA256 结案：
+   `kuaishou-publish resolve-preupload --source-folder DIR --account default --evidence DIR/retry-authorization.kuaishou.json --receipt-sha256 SHA256 --confirm`
+4. 回读 publish-resolution.kuaishou.json，并校验 publish-audit.kuaishou/SHA256.json 与原收据逐字节一致。原 publish-result.kuaishou.json 此时仍保持 unknown，不得将“允许重试”回报成发布成功。
+5. 真正重试仍必须经原 publish 命令及原视频确认/登录/私密可见性检查。现有账号锁内校验并消耗一次性结案；只允许精确绑定的原收据重试一次。归档不会覆盖。中断或再次失败必须重新调查，不手工清空 consumed_at，不删除或移动原收据，不换目录绕过。
+
+该入口只记录经来源核实的人工授权，不能替代原平台发布验收；当前平台上传能力是否恢复，只有获授权的实际重试才能证实。

@@ -142,6 +142,7 @@ export async function deliverAwadaReply(params: {
   forceDocument?: boolean;
   beforeSend?: () => void | Promise<void>;
   signal?: AbortSignal;
+  shouldSuppressReply?: () => boolean;
 }): Promise<string[]> {
   if (filterAwadaReply(params) === null) return [];
   const account = resolveAwadaAccount({ cfg: params.cfg, accountId: params.accountId });
@@ -165,6 +166,8 @@ export async function deliverAwadaReply(params: {
     );
   const ids: string[] = [];
   for (const [index, batch] of splitAwadaContent(parts).entries()) {
+    // Media preparation can yield to a newer inbound turn. Once dispatch starts, finish the batch.
+    if (!ids.length && params.shouldSuppressReply?.()) return [];
     const receipt = await postOutbound({
       relayBaseUrl: account.relayBaseUrl,
       awadaKey: account.awadaKey,

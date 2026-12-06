@@ -10,8 +10,11 @@ $npm = Join-Path $Root 'tools\node\npm.cmd'
 foreach ($path in @($node, $npm, (Join-Path $tool 'package.json'))) {
     if (-not (Test-Path $path)) { throw "deck-render dependency missing: $path" }
 }
-$nodeMajor = & $node -p 'process.versions.node.split(".")[0]'
-if ($LASTEXITCODE -ne 0 -or [int]$nodeMajor -lt 22) { throw 'deck-render needs Node >=22' }
+# Windows PowerShell's legacy native argument passing removes embedded quotes
+# from JavaScript supplied through -p. Read the plain version string instead.
+$nodeVersion = & $node --version
+if ($LASTEXITCODE -ne 0 -or "$nodeVersion" -notmatch '^v(\d+)\.') { throw 'Unable to read portable Node.js version' }
+if ([int]$Matches[1] -lt 22) { throw "deck-render needs Node >=22 (found $nodeVersion)" }
 
 if ($env:XIAOBEI_GITHUB_PROXY) {
     . (Join-Path $Root 'scripts\lib\download-network.ps1')

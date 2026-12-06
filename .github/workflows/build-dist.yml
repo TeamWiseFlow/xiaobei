@@ -165,6 +165,9 @@ jobs:
           # openclaw-weixin 插件 pin（install.sh 据此装插件，国内 npmmirror）
           [ -f "$REPO/openclaw-weixin.version.json" ] && cp "$REPO/openclaw-weixin.version.json" "$STAGE/" || true
 
+          # Remove build-only workspace entries before shipping the runtime.
+          node "$STAGE/scripts/openclaw-plugins.mjs" trim-distribution "$STAGE/openclaw"
+
           # 5. 体积 breakdown（诊断）
           (
             set +e +o pipefail
@@ -272,6 +275,34 @@ jobs:
           echo "asset_tag=$ASSET_TAG" >> "$GITHUB_OUTPUT"
           ls -lh "$RUNNER_TEMP/out/"
 
+      - name: Stage bundled platform runtime release assets
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { createHash } from 'node:crypto';
+          const root = 'crews/main/skills/platform-runtime';
+          const profile = JSON.parse(fs.readFileSync(`${root}/runtime-profile.json`, 'utf8'));
+          const filename = profile.artifact.filename;
+          assert.equal(path.basename(filename), filename);
+          // An unchanged runtime can retain its download URL across product releases.
+          const artifactUrl = new URL(profile.artifact.url);
+          assert.equal(artifactUrl.origin, 'https://github.com');
+          const artifactPath = artifactUrl.pathname.split('/');
+          assert.deepEqual(artifactPath.slice(0, 5), ['', 'TeamWiseFlow', 'xiaobei', 'releases', 'download']);
+          assert.equal(artifactPath.length, 7);
+          assert.match(artifactPath[5], /^v\d+\.\d+\.\d+$/);
+          assert.equal(artifactPath[6], filename);
+          const archive = fs.readFileSync(`${root}/assets/${filename}`);
+          assert.equal(profile.integrity, 'sha512-' + createHash('sha512').update(archive).digest('base64'));
+          const checksum = createHash('sha256').update(archive).digest('hex') + '  ' + filename + '\n';
+          assert.equal(fs.readFileSync(`${root}/assets/${filename}.sha256`, 'utf8'), checksum);
+          const output = path.join(process.env.RUNNER_TEMP, 'out');
+          fs.copyFileSync(`${root}/assets/${filename}`, path.join(output, filename));
+          fs.writeFileSync(path.join(output, `${filename}.sha256`), checksum);
+          JS
+
       - name: Smoke test linux tarball installation and upgrade
         run: |
           set -euo pipefail
@@ -341,6 +372,8 @@ jobs:
           path: |
             ${{ runner.temp }}/out/*.tar.zst
             ${{ runner.temp }}/out/*.tar.gz
+            ${{ runner.temp }}/out/*.tgz
+            ${{ runner.temp }}/out/*.sha256
           retention-days: 14
 
       - name: Attach to release (on real tag, skip disttest)
@@ -352,7 +385,7 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "$TAG" --generate-notes
           fi
-          for f in "$RUNNER_TEMP"/out/*.tar.zst "$RUNNER_TEMP"/out/*.tar.gz; do
+          for f in "$RUNNER_TEMP"/out/*.tar.zst "$RUNNER_TEMP"/out/*.tar.gz "$RUNNER_TEMP"/out/*.tgz "$RUNNER_TEMP"/out/*.sha256; do
             [ -e "$f" ] || continue
             gh release upload "$TAG" "$f" --clobber
           done

@@ -194,8 +194,108 @@ function Extract-Tarball([string]$tarball) {
     }
     New-Item -ItemType Directory -Force -Path $Root | Out-Null
     Write-Host "  extracting to $Root"
-    & tar -xzf $tarball -C $Root
-    if ($LASTEXITCODE -ne 0) { throw "tar extraction failed (exit $LASTEXITCODE)" }
+    # Replace shipped trees together; stale skill manifests are as harmful as
+    # stale engine workspaces. Preserve tools and user runtime data.
+    $managedDirectories = @('bin', 'openclaw', 'browser', 'crews', 'skills', 'awada', 'scripts', 'config-templates')
+    if ((Test-Path (Join-Path $Root '.git')) -or (Test-Path (Join-Path $Root 'openclaw\.git'))) {
+        throw "Refusing to replace a source checkout: $Root; choose another XIAOBEI_HOME"
+    }
+    foreach ($directory in $managedDirectories) {
+        $item = Get-Item -LiteralPath (Join-Path $Root $directory) -Force -ErrorAction SilentlyContinue
+        if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Refusing to replace a linked program directory: $($item.FullName)"
+        }
+    }
+    $backup = Join-Path $Root (".xiaobei-program-backup-" + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $backup | Out-Null
+    $moved = @()
+    try {
+        foreach ($directory in $managedDirectories) {
+            $source = Join-Path $Root $directory
+            if (Test-Path $source) {
+                Move-Item -LiteralPath $source -Destination (Join-Path $backup $directory)
+                $moved += $directory
+            }
+        }
+    } catch {
+        $preparationFailure = $_
+        try {
+            foreach ($directory in $moved) {
+                Move-Item -LiteralPath (Join-Path $backup $directory) -Destination (Join-Path $Root $directory)
+            }
+            Remove-Item -LiteralPath $backup -Force
+        } catch {
+            throw "Program preparation failed; previous program files retained at $backup. $($_.Exception.Message)"
+        }
+        throw $preparationFailure
+    }
+    try {
+        & tar -xzf $tarball -C $Root
+        if ($LASTEXITCODE -ne 0) { throw "tar extraction failed (exit $LASTEXITCODE)" }
+        foreach ($required in @('openclaw\openclaw.mjs', 'openclaw\package.json',
+            'openclaw\pnpm-lock.yaml', 'openclaw\pnpm-workspace.yaml',
+            'tools\node\node.exe', 'tools\pnpm\bin\pnpm.mjs')) {
+            if (-not (Test-Path (Join-Path $Root $required) -PathType Leaf)) {
+                throw "tarball is missing a required file: $required"
+            }
+        }
+    } catch {
+        $extractionFailure = $_
+        try {
+            foreach ($directory in $managedDirectories) {
+                $partial = Join-Path $Root $directory
+                if (Test-Path $partial) { Remove-Item -LiteralPath $partial -Recurse -Force }
+            }
+            foreach ($directory in $moved) {
+                Move-Item -LiteralPath (Join-Path $backup $directory) -Destination (Join-Path $Root $directory)
+            }
+            Remove-Item -LiteralPath $backup -Force
+        } catch {
+            throw "Extraction failed and program directories could not be restored; previous files retained at $backup. $($_.Exception.Message)"
+        }
+        throw $extractionFailure
+    }
+    $previousBrowserCache = Join-Path $backup 'browser\.browsers'
+    $browserDirectory = Join-Path $Root 'browser'
+    $browserCache = Join-Path $browserDirectory '.browsers'
+    if ((Test-Path $previousBrowserCache) -and (Test-Path $browserDirectory) -and -not (Test-Path $browserCache)) {
+        try { Move-Item -LiteralPath $previousBrowserCache -Destination $browserCache }
+        catch {
+            Write-Warning "Program extracted; browser cache retained at $previousBrowserCache"
+            return
+        }
+    }
+    try { Remove-Item -LiteralPath $backup -Recurse -Force }
+    catch { Write-Warning "Program extracted; previous program files retained at $backup" }
+}
+
+function Repair-PlatformRuntimeWindowsImports {
+    # Older tarballs pass drive paths to import(). Keep this repair in the
+    # bootstrap so re-extracting a cached release cannot restore that bug.
+    $installer = Join-Path $Root 'crews\main\skills\platform-runtime\scripts\install-runtime.mjs'
+    if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { return }
+    $source = [IO.File]::ReadAllText($installer)
+    $legacyEntry = "JSON.stringify(join(directory, profile.package, 'dist/platforms', id, 'web/commands.js'))"
+    $legacyTransport = "import(require.resolve('wreq-js'))"
+    if (-not $source.Contains($legacyEntry) -and -not $source.Contains($legacyTransport)) { return }
+    $updated = $source.Replace("import { fileURLToPath } from 'node:url';", "import { fileURLToPath, pathToFileURL } from 'node:url';")
+    $updated = $updated.Replace($legacyEntry, "JSON.stringify(pathToFileURL(join(directory, profile.package, 'dist/platforms', id, 'web/commands.js')).href)")
+    $updated = $updated.Replace($legacyTransport, "import(require('node:url').pathToFileURL(require.resolve('wreq-js')).href)")
+    if (-not $updated.Contains("import { fileURLToPath, pathToFileURL } from 'node:url';")) {
+        throw 'Unrecognized platform runtime URL import; installer left unchanged'
+    }
+    $repairId = [Guid]::NewGuid().ToString('N')
+    $staged = "$installer.$repairId.mjs"
+    $backup = "$installer.before-windows-esm-$repairId"
+    try {
+        [IO.File]::WriteAllText($staged, $updated, (New-Object Text.UTF8Encoding($false)))
+        Invoke-Streamed { & $NodeExe --check $staged }
+        if ($LASTEXITCODE -ne 0) { throw 'Platform runtime URL repair failed syntax validation; installer left unchanged' }
+        [IO.File]::Replace($staged, $installer, $backup)
+    } finally {
+        if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Force }
+    }
+    Write-Ok "repaired Windows platform runtime imports; original retained at $backup"
 }
 
 # --- 4. pnpm install --prod ---
@@ -203,6 +303,12 @@ function Install-Deps {
     Write-Stage "Installing dependencies (pnpm install --prod)"
     $openclawDir = Join-Path $Root "openclaw"
     if (-not (Test-Path $NodeExe)) { throw "portable node not found: $NodeExe" }
+    # Enforce the runtime plugin profile before frozen dependency validation.
+    if ((Test-Path (Join-Path $openclawDir ".xiaobei-plugins.json")) -and
+        -not (Test-Path (Join-Path $openclawDir ".git"))) {
+        & $NodeExe (Join-Path $Root "scripts\openclaw-plugins.mjs") trim-distribution $openclawDir
+        if ($LASTEXITCODE -ne 0) { throw "bundled engine plugin preparation failed (exit $LASTEXITCODE)" }
+    }
     Push-Location $openclawDir
     try {
         # postinstall subprocesses (esbuild/protobufjs etc.) look up node via PATH; the target
@@ -812,6 +918,7 @@ function Main {
 
     Write-Stage "Extracting tarball"
     Extract-Tarball $tb
+    Repair-PlatformRuntimeWindowsImports
     if ($env:XIAOBEI_GITHUB_PROXY) {
         $networkHelper = Join-Path $Root 'scripts\lib\download-network.ps1'
         if (-not (Test-Path $networkHelper)) {

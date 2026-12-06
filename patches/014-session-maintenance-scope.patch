@@ -1,0 +1,422 @@
+diff --git a/src/agents/session-maintenance/run.ts b/src/agents/session-maintenance/run.ts
+index 62a9c267b8e..a310283d650 100644
+--- a/src/agents/session-maintenance/run.ts
++++ b/src/agents/session-maintenance/run.ts
+@@ -14,6 +14,7 @@ import { assertAgentRunLifecycleGenerationCurrent } from "../../infra/agent-even
+ import { formatErrorMessage } from "../../infra/errors.js";
+ import { readDatabasePathIdentitySync } from "../../infra/sqlite-worker-identity.js";
+ import { createSubsystemLogger } from "../../logging/subsystem.js";
++import { pluginInvocationContext } from "../../plugins/plugin-instance-scope.js";
+ import {
+   getPluginRegistryForContext,
+   getPluginRuntimeGatewayRequestScope,
+@@ -180,146 +181,150 @@ export function scheduleSessionMaintenance(
+     }
+     readSource?.assertSourceCurrent();
+   };
+-  const run = withPluginRuntimeGatewayRequestScope(
+-    {
+-      pluginRegistry,
+-      resolveGatewayContext,
+-      isWebchatConnect: () => false,
+-    },
+-    async () => {
+-      if (
+-        afterOwnerSettles &&
+-        !(await racePromiseWithAbortSignal(afterOwnerSettles, owner.signal))
+-      ) {
+-        log.debug(
+-          "Optional session maintenance skipped: foreground owner did not complete successfully.",
+-        );
+-        return;
+-      }
+-      return owner.run(() =>
+-        runWithGatewayIndependentRootWorkAdmission(
+-          async () => {
+-            assertCurrent();
+-            const { captureSessionEntryCurrentRead, withSessionEntryReadOnlyInWorker } =
+-              await loadSessionStoreRuntime();
+-            let entry: SessionEntry | undefined;
+-            const admission = await beginSessionWorkAdmission({
+-              agentId: followupRun.run.agentId,
+-              scope: prepared.storePath,
+-              identities: [sessionKey, request.sessionId],
+-              signal: owner.signal,
+-              onInterrupt: () =>
+-                interrupted.abort(
+-                  createAbortError("Session maintenance writer admission interrupted"),
+-                ),
+-              assertAllowed: async () => {
+-                assertCurrent();
+-                entry = await withSessionEntryReadOnlyInWorker(
+-                  sessionReadScope,
+-                  assertCurrent,
+-                  async (read, source) => {
+-                    if (!read.ok) {
+-                      throw read.error;
+-                    }
+-                    const captured = captureSessionEntryCurrentRead(sessionReadScope, source);
+-                    if (
+-                      (readSource &&
+-                        (captured.kind !== readSource.kind ||
+-                          (captured.kind === "file" &&
+-                            readSource.kind === "file" &&
+-                            (captured.source.agentId !== readSource.source.agentId ||
+-                              captured.source.path !== readSource.source.path ||
+-                              captured.source.databaseIdentity !==
+-                                readSource.source.databaseIdentity ||
+-                              captured.source.databaseBirthtime !==
+-                                readSource.source.databaseBirthtime)))) ||
+-                      (captured.kind === "file" &&
+-                        !sourceIdentities.some(
+-                          (identity) =>
+-                            identity.canonicalPath === captured.source.path &&
+-                            identity.key === `file:${captured.source.databaseIdentity}` &&
+-                            identity.birthtime === captured.source.databaseBirthtime,
+-                        ))
+-                    ) {
+-                      throw createAbortError(
+-                        "Session maintenance database changed before admission",
+-                      );
+-                    }
+-                    readSource ??= captured;
+-                    return read.value;
+-                  },
+-                );
+-                assertCurrent();
+-                if (
+-                  !entry ||
+-                  entry.sessionId !== request.sessionId ||
+-                  entry.lifecycleRevision !== request.lifecycleRevision
+-                ) {
+-                  throw createAbortError("Session changed before optional maintenance admission");
+-                }
+-                if (entry.pendingFinalDelivery) {
+-                  throw createAbortError(
+-                    "Optional maintenance skipped while final delivery is pending",
++  // Foreground invocation custody closes before optional work starts. Admit fresh
++  // plugin calls here; keep the captured Gateway and session lifecycle fences.
++  const run = pluginInvocationContext.exit(() =>
++    withPluginRuntimeGatewayRequestScope(
++      {
++        pluginRegistry,
++        resolveGatewayContext,
++        isWebchatConnect: () => false,
++      },
++      async () => {
++        if (
++          afterOwnerSettles &&
++          !(await racePromiseWithAbortSignal(afterOwnerSettles, owner.signal))
++        ) {
++          log.debug(
++            "Optional session maintenance skipped: foreground owner did not complete successfully.",
++          );
++          return;
++        }
++        return owner.run(() =>
++          runWithGatewayIndependentRootWorkAdmission(
++            async () => {
++              assertCurrent();
++              const { captureSessionEntryCurrentRead, withSessionEntryReadOnlyInWorker } =
++                await loadSessionStoreRuntime();
++              let entry: SessionEntry | undefined;
++              const admission = await beginSessionWorkAdmission({
++                agentId: followupRun.run.agentId,
++                scope: prepared.storePath,
++                identities: [sessionKey, request.sessionId],
++                signal: owner.signal,
++                onInterrupt: () =>
++                  interrupted.abort(
++                    createAbortError("Session maintenance writer admission interrupted"),
++                  ),
++                assertAllowed: async () => {
++                  assertCurrent();
++                  entry = await withSessionEntryReadOnlyInWorker(
++                    sessionReadScope,
++                    assertCurrent,
++                    async (read, source) => {
++                      if (!read.ok) {
++                        throw read.error;
++                      }
++                      const captured = captureSessionEntryCurrentRead(sessionReadScope, source);
++                      if (
++                        (readSource &&
++                          (captured.kind !== readSource.kind ||
++                            (captured.kind === "file" &&
++                              readSource.kind === "file" &&
++                              (captured.source.agentId !== readSource.source.agentId ||
++                                captured.source.path !== readSource.source.path ||
++                                captured.source.databaseIdentity !==
++                                  readSource.source.databaseIdentity ||
++                                captured.source.databaseBirthtime !==
++                                  readSource.source.databaseBirthtime)))) ||
++                        (captured.kind === "file" &&
++                          !sourceIdentities.some(
++                            (identity) =>
++                              identity.canonicalPath === captured.source.path &&
++                              identity.key === `file:${captured.source.databaseIdentity}` &&
++                              identity.birthtime === captured.source.databaseBirthtime,
++                          ))
++                      ) {
++                        throw createAbortError(
++                          "Session maintenance database changed before admission",
++                        );
++                      }
++                      readSource ??= captured;
++                      return read.value;
++                    },
+                   );
+-                }
+-              },
+-            });
+-            try {
+-              await admission.run(async () => {
+-                assertCurrent();
+-                if (!entry) {
+-                  throw createAbortError("Session maintenance has no admitted session");
+-                }
+-                const sessionStore = { [sessionKey]: entry };
+-                const maintenanceParams = () => ({
+-                  cfg: prepared.cfg,
+-                  followupRun,
+-                  promptForEstimate: "",
+-                  defaultModel: followupRun.run.model,
+-                  sessionEntry: entry,
+-                  sessionStore,
+-                  sessionKey,
+-                  runtimePolicySessionKey: prepared.runtimePolicySessionKey ?? sessionKey,
+-                  storePath: prepared.storePath,
+-                  isHeartbeat: false,
+-                  abortSignal: owner.signal,
+-                });
+-                const memory = await loadAgentRunnerMemoryRuntime();
+-                assertCurrent();
+-                followupRun.run.timeoutMs = budget.remainingMs();
+-                assertCurrent();
+-                const flushed = await memory.runMemoryFlushIfNeeded({
+-                  ...maintenanceParams(),
+-                  resolvedVerboseLevel: followupRun.run.verboseLevel ?? "off",
+-                });
+-                // Flush reports aborted attempts as failed outcomes; cancellation still forbids compaction.
+-                assertCurrent();
+-                entry = flushed.sessionEntry ?? entry;
+-                followupRun.run.sessionId = entry.sessionId;
+-                followupRun.run.timeoutMs = budget.remainingMs();
+-                assertCurrent();
+-                await memory.runSessionCompactionIfNeeded({
+-                  ...maintenanceParams(),
+-                  // The completed user is canonical history; do not reserve its input twice.
+-                  compactionRequestBudget: request.compactionRequestBudget
+-                    ? { ...request.compactionRequestBudget, pendingTokens: 0 }
+-                    : undefined,
+-                  agentHarnessId: request.agentHarnessId,
+-                  authorize: () => {
+-                    assertCurrent();
+-                    return true;
+-                  },
+-                });
++                  assertCurrent();
++                  if (
++                    !entry ||
++                    entry.sessionId !== request.sessionId ||
++                    entry.lifecycleRevision !== request.lifecycleRevision
++                  ) {
++                    throw createAbortError("Session changed before optional maintenance admission");
++                  }
++                  if (entry.pendingFinalDelivery) {
++                    throw createAbortError(
++                      "Optional maintenance skipped while final delivery is pending",
++                    );
++                  }
++                },
+               });
+-            } finally {
+-              admission.release();
+-            }
+-          },
+-          "session-maintenance",
+-          owner.signal,
+-        ),
+-      );
+-    },
++              try {
++                await admission.run(async () => {
++                  assertCurrent();
++                  if (!entry) {
++                    throw createAbortError("Session maintenance has no admitted session");
++                  }
++                  const sessionStore = { [sessionKey]: entry };
++                  const maintenanceParams = () => ({
++                    cfg: prepared.cfg,
++                    followupRun,
++                    promptForEstimate: "",
++                    defaultModel: followupRun.run.model,
++                    sessionEntry: entry,
++                    sessionStore,
++                    sessionKey,
++                    runtimePolicySessionKey: prepared.runtimePolicySessionKey ?? sessionKey,
++                    storePath: prepared.storePath,
++                    isHeartbeat: false,
++                    abortSignal: owner.signal,
++                  });
++                  const memory = await loadAgentRunnerMemoryRuntime();
++                  assertCurrent();
++                  followupRun.run.timeoutMs = budget.remainingMs();
++                  assertCurrent();
++                  const flushed = await memory.runMemoryFlushIfNeeded({
++                    ...maintenanceParams(),
++                    resolvedVerboseLevel: followupRun.run.verboseLevel ?? "off",
++                  });
++                  // Flush reports aborted attempts as failed outcomes; cancellation still forbids compaction.
++                  assertCurrent();
++                  entry = flushed.sessionEntry ?? entry;
++                  followupRun.run.sessionId = entry.sessionId;
++                  followupRun.run.timeoutMs = budget.remainingMs();
++                  assertCurrent();
++                  await memory.runSessionCompactionIfNeeded({
++                    ...maintenanceParams(),
++                    // The completed user is canonical history; do not reserve its input twice.
++                    compactionRequestBudget: request.compactionRequestBudget
++                      ? { ...request.compactionRequestBudget, pendingTokens: 0 }
++                      : undefined,
++                    agentHarnessId: request.agentHarnessId,
++                    authorize: () => {
++                      assertCurrent();
++                      return true;
++                    },
++                  });
++                });
++              } finally {
++                admission.release();
++              }
++            },
++            "session-maintenance",
++            owner.signal,
++          ),
++        );
++      },
++    ),
+   );
+   void owner
+     .track(run)
+diff --git a/src/agents/session-maintenance/run-admission.worker.test.ts b/src/agents/session-maintenance/run-admission.worker.test.ts
+index acee984..ca50201 100644
+--- a/src/agents/session-maintenance/run-admission.worker.test.ts
++++ b/src/agents/session-maintenance/run-admission.worker.test.ts
+@@ -1,3 +1,4 @@
++import { AsyncLocalStorage } from "node:async_hooks";
+ import { copyFileSync, renameSync } from "node:fs";
+ import { beforeEach, expect, it, vi } from "vitest";
+ import { createDeferred } from "../../../test/helpers/promise.js";
+@@ -5,6 +6,8 @@ import { createTestFollowupRun } from "../../auto-reply/reply/agent-runner.test-
+ import { writeSessionEntry } from "../../config/sessions/session-accessor.sqlite-entry-store.js";
+ import * as entryReads from "../../config/sessions/session-entry-read-runtime.js";
+ import { getAgentEventLifecycleGeneration } from "../../infra/agent-events.js";
++import { PluginInstance } from "../../plugins/plugin-instance.js";
++import { PluginInvocationScope } from "../../plugins/plugin-invocation-scope.js";
+ import { createEmptyPluginRegistry } from "../../plugins/registry-empty.js";
+ import { withPluginRuntimeGatewayRequestScope } from "../../plugins/runtime/gateway-request-scope.js";
+ import { closeOpenClawAgentDatabaseByPathAsync } from "../../state/openclaw-agent-db-lifecycle.js";
+@@ -24,8 +27,8 @@ vi.mock("../command/runtime-loaders.js", () => ({
+ }));
+ 
+ beforeEach(() => {
+-  memory.runMemoryFlushIfNeeded.mockClear();
+-  memory.runSessionCompactionIfNeeded.mockClear();
++  memory.runMemoryFlushIfNeeded.mockReset().mockResolvedValue({});
++  memory.runSessionCompactionIfNeeded.mockReset().mockResolvedValue(undefined);
+ });
+ 
+ it("rejects a replacement database while waiting for the foreground owner", async () => {
+@@ -82,3 +85,91 @@ it("rejects a replacement database while waiting for the foreground owner", asyn
+     }
+   });
+ });
++
++it.each(["completed", "failed", "retired-plugin"] as const)(
++  "handles a %s foreground owner without borrowing its expired plugin scope",
++  async (outcome) => {
++    await withOpenClawTestState({ label: `maintenance-${outcome}` }, async ({ env }) => {
++      const database = openOpenClawAgentDatabase({ agentId: "main", env });
++      const sessionKey = "agent:main:maintenance-closed-scope";
++      const entry = {
++        sessionId: "closed-scope-session",
++        lifecycleRevision: "initial",
++        updatedAt: 1,
++      };
++      writeSessionEntry(database, sessionKey, entry);
++      await closeOpenClawAgentDatabaseByPathAsync(database.path);
++      const registry = createEmptyPluginRegistry();
++      const plugin = new PluginInstance("maintenance-model");
++      const foreground = new PluginInvocationScope(registry, [plugin]);
++      const resumeForeground = foreground.run(() => AsyncLocalStorage.snapshot());
++      const effects: string[] = [];
++      const callbackErrors: string[] = [];
++      const pluginCall = plugin.wrap((phase: string) => effects.push(phase));
++      memory.runMemoryFlushIfNeeded.mockImplementation(async () => {
++        try {
++          pluginCall("flush");
++          return {};
++        } catch (error) {
++          callbackErrors.push(String(error));
++          throw error;
++        }
++      });
++      memory.runSessionCompactionIfNeeded.mockImplementation(async () => {
++        pluginCall("compact");
++      });
++      const settled = createDeferred<boolean>();
++      const followupRun = createTestFollowupRun({ sessionKey, sessionId: entry.sessionId });
++      try {
++        foreground.run(() =>
++          withPluginRuntimeGatewayRequestScope(
++            { pluginRegistry: registry, isWebchatConnect: () => false },
++            () =>
++              scheduleSessionMaintenance(
++                {
++                  prepared: { cfg: {}, sessionKey, storePath: database.path, timeoutMs: 60_000 },
++                  followupRun,
++                  sessionId: entry.sessionId,
++                  lifecycleRevision: entry.lifecycleRevision,
++                  lifecycleGeneration: getAgentEventLifecycleGeneration(),
++                  startedAt: Date.now(),
++                },
++                settled.promise,
++              ),
++          ),
++        );
++        foreground.release();
++        expect(() => resumeForeground(() => pluginCall("expired"))).toThrow(
++          "Plugin invocation scope is closed",
++        );
++        if (outcome === "retired-plugin") plugin.quiesce();
++        settled.resolve(outcome !== "failed");
++        await waitForSessionMaintenance(sessionKey);
++        if (outcome === "completed") {
++          expect(memory.runMemoryFlushIfNeeded).toHaveBeenCalledOnce();
++          expect(callbackErrors).toEqual([]);
++          expect(effects).toEqual(["flush", "compact"]);
++          expect(memory.runSessionCompactionIfNeeded).toHaveBeenCalledOnce();
++        } else {
++          expect(effects).toEqual([]);
++          expect(memory.runSessionCompactionIfNeeded).not.toHaveBeenCalled();
++          if (outcome === "failed") expect(memory.runMemoryFlushIfNeeded).not.toHaveBeenCalled();
++          else {
++            expect(memory.runMemoryFlushIfNeeded).toHaveBeenCalledOnce();
++            expect(callbackErrors).toEqual([
++              "PluginInstanceUnavailableError: Plugin maintenance-model was reloaded or disabled; use its current tools.",
++            ]);
++          }
++        }
++        expect(() => resumeForeground(() => pluginCall("still-expired"))).toThrow(
++          "Plugin invocation scope is closed",
++        );
++      } finally {
++        settled.resolve(false);
++        await waitForSessionMaintenance(sessionKey);
++        foreground.release();
++        await plugin.dispose();
++      }
++    });
++  },
++);
