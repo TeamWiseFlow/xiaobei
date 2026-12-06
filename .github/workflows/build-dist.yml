@@ -276,8 +276,6 @@ jobs:
           ls -lh "$RUNNER_TEMP/out/"
 
       - name: Stage bundled platform runtime release assets
-        env:
-          RELEASE_TAG: ${{ steps.buildtars.outputs.asset_tag }}
         run: |
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
@@ -288,7 +286,14 @@ jobs:
           const profile = JSON.parse(fs.readFileSync(`${root}/runtime-profile.json`, 'utf8'));
           const filename = profile.artifact.filename;
           assert.equal(path.basename(filename), filename);
-          assert.equal(profile.artifact.url, `https://github.com/TeamWiseFlow/xiaobei/releases/download/${process.env.RELEASE_TAG}/${filename}`);
+          // An unchanged runtime can retain its download URL across product releases.
+          const artifactUrl = new URL(profile.artifact.url);
+          assert.equal(artifactUrl.origin, 'https://github.com');
+          const artifactPath = artifactUrl.pathname.split('/');
+          assert.deepEqual(artifactPath.slice(0, 5), ['', 'TeamWiseFlow', 'xiaobei', 'releases', 'download']);
+          assert.equal(artifactPath.length, 7);
+          assert.match(artifactPath[5], /^v\d+\.\d+\.\d+$/);
+          assert.equal(artifactPath[6], filename);
           const archive = fs.readFileSync(`${root}/assets/${filename}`);
           assert.equal(profile.integrity, 'sha512-' + createHash('sha512').update(archive).digest('base64'));
           const checksum = createHash('sha256').update(archive).digest('hex') + '  ' + filename + '\n';
