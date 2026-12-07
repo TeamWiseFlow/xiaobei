@@ -1,0 +1,488 @@
+{
+  "update": {
+    "checkOnStart": false,
+    "auto": {
+      "enabled": false
+    }
+  },
+  "logging": {
+    "level": "warn",
+    "consoleLevel": "warn",
+    "file": "~/.openclaw/logs/gateway.log",
+    "maxFileBytes": 10485760
+  },
+  "browser": {
+    "enabled": true,
+    "headless": true,
+    "ssrfPolicy": {
+      "dangerouslyAllowPrivateNetwork": true
+    }
+  },
+  "models": {
+    "mode": "merge",
+    "providers": {
+      "opendesign-go": {
+        "baseUrl": "https://amr-link.open-design.ai/v1",
+        "apiKey": "${OPENDESIGN_GO_API_KEY}",
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "deepseek-v4.1-flash",
+            "name": "deepseek-v4.1-flash",
+            "reasoning": false,
+            "input": [
+              "text",
+              "image"
+            ],
+            "contextWindow": 1048000,
+            "maxTokens": 128000,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            }
+          },
+          {
+            "id": "deepseek-v4-pro",
+            "name": "deepseek-v4-pro",
+            "reasoning": true,
+            "input": [
+              "text",
+              "image"
+            ],
+            "contextWindow": 1048000,
+            "maxTokens": 128000,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            }
+          },
+          {
+            "id": "claude-haiku-5.5",
+            "name": "claude-haiku-5.5",
+            "reasoning": false,
+            "input": [
+              "text",
+              "image"
+            ],
+            "contextWindow": 1000000,
+            "maxTokens": 128000,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            }
+          },
+          {
+            "id": "gpt-6-luna",
+            "name": "gpt-6-luna",
+            "reasoning": false,
+            "input": [
+              "text",
+              "image"
+            ],
+            "contextWindow": 1050000,
+            "maxTokens": 128000,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            }
+          },
+          {
+            "id": "glm-5.3-flash",
+            "name": "glm-5.3-flash",
+            "reasoning": false,
+            "input": [
+              "text",
+              "image"
+            ],
+            "contextWindow": 1048000,
+            "maxTokens": 32000,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            }
+          },
+          {
+            "id": "kimi-k2.7-code",
+            "name": "kimi-k2.7-code",
+            "reasoning": false,
+            "input": [
+              "text",
+              "image"
+            ],
+            "contextWindow": 262000,
+            "maxTokens": 32000,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            }
+          }
+        ]
+      }
+    }
+  },
+  "agents": {
+    "defaults": {
+      "model": {
+        "primary": "opendesign-go/deepseek-v4.1-flash",
+        "fallbacks": [
+          "opendesign-go/deepseek-v4-pro"
+        ]
+      },
+      "imageModel": {
+        "primary": "opendesign-go/deepseek-v4.1-flash",
+        "fallbacks": [
+          "opendesign-go/deepseek-v4-pro"
+        ]
+      },
+      "models": {
+        "opendesign-go/deepseek-v4.1-flash": {},
+        "opendesign-go/deepseek-v4-pro": {},
+        "opendesign-go/claude-haiku-5.5": {},
+        "opendesign-go/gpt-6-luna": {},
+        "opendesign-go/glm-5.3-flash": {},
+        "opendesign-go/kimi-k2.7-code": {}
+      },
+      "compaction": {
+        "mode": "safeguard"
+      },
+      "thinkingDefault": "medium",
+      "heartbeat": {
+        "every": "0m"
+      },
+      "maxConcurrent": 3,
+      "subagents": {
+        "maxConcurrent": 4,
+        "announceTimeoutMs": 3600000,
+        "maxSpawnDepth": 2
+      },
+      "modelPolicy": {
+        "allow": [
+          "opendesign-go/deepseek-v4.1-flash",
+          "opendesign-go/deepseek-v4-pro",
+          "opendesign-go/claude-haiku-5.5",
+          "opendesign-go/gpt-6-luna",
+          "opendesign-go/glm-5.3-flash",
+          "opendesign-go/kimi-k2.7-code"
+        ]
+      },
+      "systemAgent": {
+        "agentId": "it-engineer"
+      }
+    },
+    "entries": {
+      "main": {
+        "name": "小贝",
+        "workspace": "~/.openclaw/workspace-main",
+        "skills": [
+          "smart-search",
+          "browser-guide",
+          "email-ops"
+        ],
+        "subagents": {
+          "allowAgents": [
+            "it-engineer",
+            "content-producer"
+          ]
+        },
+        "tools": {
+          "exec": {
+            "host": "gateway",
+            "mode": "full"
+          }
+        },
+        "reasoningDefault": "off"
+      },
+      "it-engineer": {
+        "name": "IT Engineer",
+        "workspace": "~/.openclaw/workspace-it-engineer",
+        "skills": [
+          "healthcheck",
+          "node-connect",
+          "github",
+          "gh-issues",
+          "coding-agent",
+          "configure-channel",
+          "add-model-provider",
+          "diagnose-gateway",
+          "cloud-image-bake"
+        ],
+        "tools": {
+          "exec": {
+            "host": "gateway",
+            "mode": "full"
+          }
+        },
+        "reasoningDefault": "off"
+      },
+      "content-producer": {
+        "name": "producer",
+        "workspace": "~/.openclaw/workspace-content-producer",
+        "skills": [
+          "smart-search",
+          "browser-guide"
+        ],
+        "subagents": {
+          "allowAgents": [
+            "it-engineer"
+          ]
+        },
+        "tools": {
+          "exec": {
+            "host": "gateway",
+            "mode": "allowlist"
+          }
+        },
+        "reasoningDefault": "off"
+      }
+    },
+    "ownership": "explicit"
+  },
+  "bindings": [
+    {
+      "agentId": "main",
+      "comment": "openclaw-weixin -> Main Agent onboarding entry",
+      "match": {
+        "channel": "openclaw-weixin",
+        "accountId": "*"
+      }
+    }
+  ],
+  "messages": {
+    "ackReactionScope": "group-mentions",
+    "inbound": {
+      "debounceMs": 1500
+    }
+  },
+  "session": {
+    "dmScope": "per-channel-peer",
+    "reset": {
+      "mode": "idle",
+      "idleMinutes": 2880
+    }
+  },
+  "commands": {
+    "native": "auto",
+    "nativeSkills": "auto",
+    "restart": true
+  },
+  "hooks": {
+    "internal": {
+      "enabled": true,
+      "entries": {
+        "boot-md": {
+          "enabled": false
+        },
+        "command-logger": {
+          "enabled": true
+        },
+        "session-memory": {
+          "enabled": true
+        }
+      }
+    }
+  },
+  "channels": {
+    "openclaw-weixin": {
+      "enabled": true
+    }
+  },
+  "gateway": {
+    "port": 18789,
+    "mode": "local",
+    "bind": "loopback",
+    "auth": {
+      "mode": "token",
+      "token": ""
+    },
+    "tailscale": {
+      "mode": "off"
+    },
+    "nodes": {
+      "commands": {
+        "deny": [
+          "camera.snap",
+          "camera.clip",
+          "screen.record",
+          "calendar.add",
+          "contacts.add",
+          "reminders.add"
+        ]
+      }
+    }
+  },
+  "skills": {
+    "entries": {
+      "notion": {
+        "enabled": false
+      },
+      "obsidian": {
+        "enabled": false
+      },
+      "trello": {
+        "enabled": false
+      },
+      "github": {
+        "enabled": true
+      },
+      "gh-issues": {
+        "enabled": true
+      },
+      "coding-agent": {
+        "enabled": true
+      },
+      "gemini": {
+        "enabled": false
+      },
+      "openai-whisper": {
+        "enabled": false
+      },
+      "openai-whisper-api": {
+        "enabled": false
+      },
+      "sherpa-onnx-tts": {
+        "enabled": false
+      },
+      "spotify-player": {
+        "enabled": false
+      },
+      "mcporter": {
+        "enabled": false
+      },
+      "xurl": {
+        "enabled": false
+      },
+      "clawhub": {
+        "enabled": false
+      },
+      "slack": {
+        "enabled": false
+      },
+      "wacli": {
+        "enabled": false
+      },
+      "voice-call": {
+        "enabled": false
+      },
+      "discord": {
+        "enabled": false
+      },
+      "canvas": {
+        "enabled": false
+      },
+      "block-kit": {
+        "enabled": false
+      },
+      "browser-automation": {
+        "enabled": false
+      },
+      "crabbox-apps": {
+        "enabled": false
+      },
+      "facetime": {
+        "enabled": false
+      },
+      "ordercli": {
+        "enabled": false
+      },
+      "camsnap": {
+        "enabled": false
+      },
+      "control-ui": {
+        "enabled": false
+      }
+    }
+  },
+  "plugins": {
+    "load": {
+      "paths": [
+        "${XIAOBEI_HOME}/awada",
+        "${XIAOBEI_HOME}/browser"
+      ]
+    },
+    "entries": {
+      "awada": {
+        "enabled": false
+      },
+      "xai": {
+        "enabled": false
+      },
+      "xiaobei-browser": {
+        "enabled": true
+      },
+      "zoom-meetings": {
+        "enabled": false
+      },
+      "active-memory": {
+        "enabled": false
+      },
+      "mcp-events": {
+        "enabled": false
+      },
+      "memory-wiki": {
+        "enabled": false
+      },
+      "cua-computer": {
+        "enabled": false
+      },
+      "imap": {
+        "enabled": false
+      },
+      "tokenjuice": {
+        "enabled": true,
+        "config": {
+          "agentIds": [
+            "it-engineer"
+          ]
+        }
+      },
+      "memory-core": {
+        "enabled": true
+      },
+      "openclaw-weixin": {
+        "enabled": true
+      }
+    }
+  },
+  "tools": {
+    "exec": {
+      "host": "gateway"
+    },
+    "web": {
+      "search": {
+        "enabled": false
+      },
+      "fetch": {
+        "ssrfPolicy": {
+          "allowRfc2544BenchmarkRange": true,
+          "allowIpv6UniqueLocalRange": true
+        }
+      }
+    }
+  },
+  "memory": {
+    "search": {
+      "provider": "none"
+    }
+  },
+  "meta": {
+    "migrations": {
+      "modelPolicyAllowlist": true
+    },
+    "lastTouchedVersion": "2026.10.33"
+  },
+  "talk": {
+    "agentId": "main"
+  }
+}
