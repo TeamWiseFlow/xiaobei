@@ -10,7 +10,7 @@ metadata:
       env:
       - ATLASCLOUD_API_KEY
     primaryEnv: ATLASCLOUD_API_KEY
-    homepage: https://www.atlascloud.ai/console
+    homepage: https://www.atlascloud.ai/console?utm_source=github&utm_medium=link&utm_campaign=xiaobei
 ---
 
 # Atlas Cloud Image Generation
