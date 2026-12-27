@@ -388,18 +388,11 @@ def check_login() -> int:
     with session_lock():
         auth = load_auth()
         try:
-            from xhs_utils.xhs_pc.api import XHS_Apis
-
-            success, message, response = XHS_Apis(auth).get_user_me()
-            if success:
-                save_auth(auth)
+            # load_auth -> from_cookie already performed an online user/me.
+            save_auth(auth)
         finally:
             auth.close()
-    if not success:
-        emit({'ok': False, 'error': 'PC_REJECTED', 'message': message})
-        return 1
-    data = response.get('data') if isinstance(response, dict) else {}
-    emit({'ok': True, 'user_id': auth.user_id, 'nickname': (data or {}).get('nickname'),
+    emit({'ok': True, 'user_id': auth.user_id, 'nickname': getattr(auth, 'bootstrap_nickname', None),
           'session_path': str(SESSION_FILE)})
     return 0
 

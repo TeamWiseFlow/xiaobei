@@ -17,6 +17,7 @@ from xhs_utils.xhs_creator.params import (
     generate_request_params,
     splice_str,
 )
+from xhs_utils.relay_transport import xhs_actor
 from xhs_utils.xhs_creator_util import (
     get_fileIds_params,
     get_loc_data,
@@ -171,6 +172,7 @@ class XHS_Creator_Apis:
     def _proxies(self, proxies=None):
         return proxies if proxies is not None else self.auth.proxies
 
+    @xhs_actor
     def _request_params(
         self,
         api,
@@ -277,6 +279,12 @@ class XHS_Creator_Apis:
             )
             res_json = response.json()
             success = bool(res_json.get('success'))
+            data = res_json.get('data') if success else None
+            uid = (data.get('userId') or data.get('user_id')) if isinstance(data, dict) else None
+            if isinstance(uid, (str, int)) and not isinstance(uid, bool) and uid:
+                self.auth.user_id = str(uid)
+            elif not success:
+                self.auth.user_id = ''
             msg = res_json.get('msg') or ('成功' if success else '登录态无效')
         except Exception as error:
             success, msg = False, _log_api_error(error)
@@ -434,6 +442,7 @@ class XHS_Creator_Apis:
         """``get_fileIds`` 的 PEP 8 别名。"""
         return self.get_fileIds(media_type, proxies=proxies)
 
+    @xhs_actor
     def upload_media(self, path_or_file, media_type, proxies=None):
         res = {
             "fileIds": '',
@@ -541,6 +550,7 @@ class XHS_Creator_Apis:
                         'kind': 'network_error' if http_status is None else 'invalid_response'}}
         return success, msg, res_json
 
+    @xhs_actor
     def encryption(self, file_id, proxies=None):
         res_json = None
         success, msg = False, ''
@@ -572,6 +582,7 @@ class XHS_Creator_Apis:
             success, msg = False, _log_api_error(error)
         return success, msg, res_json
 
+    @xhs_actor
     def post_note(self, noteInfo, proxies=None):
         """发布图文或视频笔记；登录和签名参数由 ``self.auth`` 自动提供。"""
         progress = new_submission()

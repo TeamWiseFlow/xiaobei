@@ -9,6 +9,7 @@ import uuid
 from functools import wraps
 from urllib.parse import parse_qsl, quote, unquote_plus, urlencode, urlsplit, urlunsplit
 import requests
+from xhs_utils.relay_transport import signing_as
 from relay_sign import RelaySignError, douyin_v2
 from .session import ApiSession, DEFAULT_SESSION, SessionError, session_lock, write_private, identity_binding
 from .verification import creator_verification, creator_decision_diagnostic, creator_gateway_verification
@@ -309,7 +310,8 @@ def prepare(
         }:
             raise DouyinRequestError("INVALID_RELAY_FIELDS")
         inputs.update(fields)
-    result = _dynamic(profile, operation, inputs)
+    with signing_as("douyin", state.state.get("uid")):
+        result = _dynamic(profile, operation, inputs)
     adopt_runtime(state, result)
     returned = result.get("cookies", {})
     if (
@@ -468,7 +470,8 @@ def request(
         }:
             raise DouyinRequestError("INVALID_RELAY_FIELDS")
         inputs.update(fields)
-    dynamic = _dynamic(profile, operation, inputs)
+    with signing_as("douyin", state.state.get("uid")):
+        dynamic = _dynamic(profile, operation, inputs)
     adopt_runtime(state, dynamic)
     signed_url = _merge_query(url, dynamic["query"])
     if query_tail:

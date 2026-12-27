@@ -73,7 +73,7 @@ export function methods(platform, role) { return platforms[platform][role] || []
 export function allowed(platform, role, command) {
   if (!methods(platform, role).includes(command)) throw new PlatformError('UNSUPPORTED', '该工具不支持 ' + command + '；按能力表选择 hunter、平台专家或 expert-bd', 4);
 }
-async function status(platform, args, { maxAgeMs = 0 } = {}) {
+async function status(platform, args, { maxAgeMs = 0, ticketTransfer } = {}) {
   const options = [...args];
   const alias = await activeAccount(platform, take(options, '--account') ?? take(options, '-a'));
   const file = join(stateHome, 'checks', platform, alias + '.json');
@@ -93,7 +93,7 @@ async function status(platform, args, { maxAgeMs = 0 } = {}) {
     } catch { /* A missing or changed proof requires the native check. */ }
   }
   await rm(file, { force: true });
-  const result = await runBackend(platform, ['auth', 'status', ...args]);
+  const result = await runBackend(platform, ['auth', 'status', ...args], { ticketTransfer });
   if (!result.data?.logged_in) {
     await rm(file, { force: true });
     throw new PlatformError('AUTH_REQUIRED', '当前登录态未通过在线校验', 2);
@@ -345,9 +345,10 @@ export async function publish(platform, input) {
         args[videoIndex] = snapshot;
       }
       await requireWriteSession(platform, alias);
+      const ticketTransfer = platform === 'kuaishou' ? {} : undefined;
       let me;
       try {
-        me = await status(platform, ['--account', alias], { maxAgeMs: 60000 });
+        me = await status(platform, ['--account', alias], { maxAgeMs: 60000, ticketTransfer });
         if (resolvedRetryUserId && me.data?.user?.id !== resolvedRetryUserId)
           throw new PlatformError('ACCOUNT_MISMATCH', '重登录身份与原收据不同；阻止重试');
       }
@@ -366,7 +367,7 @@ export async function publish(platform, input) {
       if (videoConfirmation) receipt.video_confirmation = videoConfirmation;
       await atomicJson(receiptPath, receipt);
       try {
-        const result = await runBackend(platform, [...command.split(' '), ...args]);
+        const result = await runBackend(platform, [...command.split(' '), ...args], { ticketTransfer });
         if (platform === 'youtube' && result.data?.id) {
           result.data.publication = { created: true, metadata_complete: true, public: null, playable: null,
             visibility: parsed.options.visibility || 'public', ...(parsed.options.schedule ? { scheduled_at: parsed.options.schedule } : {}) };
@@ -470,11 +471,12 @@ export async function engagement(platform, action, input) {
   if (recordId && !/^[1-9]\d*$/.test(recordId)) throw new PlatformError('USAGE', '--record-id 必须为数据库行 ID');
   if (action === 'fetch' && !recordId) throw new PlatformError('USAGE', 'fetch 必须传 --record-id；它是发布表行 ID');
   const accountArgs = ['--account', alias];
-  const me = await status(platform, accountArgs);
+  const ticketTransfer = platform === 'kuaishou' ? {} : undefined;
+  const me = await status(platform, accountArgs, { ticketTransfer });
   const listArgs = bounded(args, { list: true });
   if (listArgs.includes('--raw')) throw new PlatformError('USAGE', 'engagement 需要标准化指标，不支持 --raw');
   await validateArgs(platform, platform === 'x' ? 'user items' : 'item list', platform === 'x' ? ['me', ...listArgs] : listArgs);
-  const result = await runBackend(platform, platform === 'x' ? ['user', 'items', 'me', ...accountArgs, ...listArgs] : ['item', 'list', ...accountArgs, ...listArgs]);
+  const result = await runBackend(platform, platform === 'x' ? ['user', 'items', 'me', ...accountArgs, ...listArgs] : ['item', 'list', ...accountArgs, ...listArgs], { ticketTransfer });
   if (!Array.isArray(result.data)) throw new PlatformError('INVALID_RESPONSE', '本人作品列表没有返回数组');
   if (action === 'list') return result;
   const rows = await tracked(['query', '--platform', platforms[platform].workspace, ...(recordId ? ['--id', recordId] : ['--limit', '100'])]);

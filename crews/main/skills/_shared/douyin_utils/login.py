@@ -121,12 +121,8 @@ def initialize(*, restart=False):
         legacy = None
         target = DEFAULT_SESSION
         if restart:
-            if DEFAULT_SESSION.exists():
-                write_private(DEFAULT_SESSION.with_name(f"session.abandoned-{time.time_ns()}.json"),
-                              read_private(DEFAULT_SESSION))
-                DEFAULT_SESSION.unlink()
             target = DEFAULT_SESSION.parent / "sessions" / ("login-" + uuid.uuid4().hex) / "session.json"
-        if DEFAULT_SESSION.exists():
+        if not restart and DEFAULT_SESSION.exists():
             state = ApiSession(DEFAULT_SESSION)
             require_runtime(state)
             if not state.state.get("relay_runtime"):
@@ -136,7 +132,7 @@ def initialize(*, restart=False):
                 ):
                     raise DouyinRequestError("API_SESSION_LEGACY_REQUIRES_NEW_PATH")
                 legacy = state.state
-        if not DEFAULT_SESSION.exists() or legacy is not None:
+        if restart or not DEFAULT_SESSION.exists() or legacy is not None:
             result = compute("initialize", {})
             client = result.get("client", {})
             if not isinstance(client, dict) or not client.get("userAgent"):
@@ -160,6 +156,10 @@ def initialize(*, restart=False):
             state = ApiSession(target)
             adopt(state, result)
             if restart:
+                # Keep the previous pointer intact until the replacement is ready.
+                if DEFAULT_SESSION.exists():
+                    write_private(DEFAULT_SESSION.with_name(f"session.abandoned-{time.time_ns()}.json"),
+                                  read_private(DEFAULT_SESSION))
                 write_private(DEFAULT_SESSION, {"active_session_file": str(target.absolute())})
     if not state.state.get("initialized"):
         flow("bootstrap")
@@ -370,6 +370,12 @@ def flow(action, fields=None, *, consume_mfa=False, restart=False):
         if (creator or action in SESSION_ACTIONS | CREATOR_QR_ACTIONS) and str(state.state.get("uid", "")) != fields.get("uid"):
             raise DouyinRequestError("API_ACCOUNT_MISMATCH")
         saved = state.state.get(flow_key, {})
+        # Recheck under the session lock after concurrent callers queued.
+        if action == "bootstrap" and state.state.get("initialized") and not saved:
+            return {}
+        if action == "poll" and not consume_mfa and not saved:
+            if (state.state.get("qr") or {}).get("token") != fields.get("token"):
+                raise DouyinRequestError("QR_SESSION_CHANGED")
         if restart:
             previous = saved.get("fields") or {}
             plan = saved.get("request") or {}

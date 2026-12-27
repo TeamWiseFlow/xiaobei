@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import tempfile
 from typing import Iterator
+from xhs_utils.relay_transport import signing_as
 
 
 LOGIN_DIR = Path.home() / '.openclaw' / 'logins'
@@ -51,7 +52,12 @@ def load_auth():
     from xhs_utils.xhs_pc import XHSPcAuth
 
     state = read_session()
-    return XHSPcAuth.from_cookie(
+    with signing_as('xhs', state.get('user_id')):
+        return _restore_auth(XHSPcAuth, state)
+
+
+def _restore_auth(auth_class, state):
+    return auth_class.from_cookie(
         state['cookies'],
         host_cookie_state=state.get('host_cookie_state') or {},
         local_storage=state.get('local_storage') or {},

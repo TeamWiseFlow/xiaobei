@@ -37,6 +37,8 @@ douyin-hunter user-posts --user "https://www.douyin.com/user/完整sec_uid" --co
 douyin-hunter collect user_posts --params '{"sec_user_id":"完整sec_uid"}' --count 50 --output-dir /绝对路径/采集
 ```
 
+评论和回复按评论 ID 去重。若连续两页没有新评论，返回 `complete=false` 和 `stop_reason=no_progress`。保留已取得的内容，说明采集未完成，避免自动重复请求。
+
 `fetch` 和 `comments` 的 `--url` 支持 `www.douyin.com` 完整作品链接（含 `modal_id`）、`https://v.douyin.com/` 分享短链及 `www.iesdouyin.com` / `iesdouyin.com` 的 HTTPS 分享作品链接；纯数字作品 ID 使用 `--id`。短链由脚本匿名还原，最多跟随 5 次跳转，只接受上述官方域名的 HTTPS 地址。直接传入短链，不需要手动打开网页或复制作品 ID。
 
 短链错误按返回码处理：`SHORT_URL_EXPIRED` 请用户重新分享；`SHORT_URL_TIMEOUT` / `SHORT_URL_NETWORK_ERROR` 表示还原时网络失败；`SHORT_URL_HTTP_ERROR` 表示分享服务返回 HTTP 错误；`SHORT_URL_INVALID_REDIRECT` / `SHORT_URL_REDIRECT_MISSING` / `SHORT_URL_REDIRECT_LOOP` / `SHORT_URL_TOO_MANY_REDIRECTS` / `SHORT_URL_ITEM_ID_MISSING` 表示跳转异常或未找到作品 ID，停止并报告原错误。不要将短链还原失败当作采集登录失效，也不要自行改用浏览器绕行。

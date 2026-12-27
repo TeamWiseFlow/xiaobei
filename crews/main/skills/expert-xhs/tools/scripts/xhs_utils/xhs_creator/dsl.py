@@ -23,12 +23,14 @@ def get_ds_bundle(
     force: bool = False,
     http_client=None,
     cache_identity=None,
+    defer=None,
 ) -> tuple[str, str]:
     return _default.get_bundle(
         proxies=proxies,
         force=force,
         http_client=http_client,
         cache_identity=cache_identity,
+        defer=defer,
     )
 
 

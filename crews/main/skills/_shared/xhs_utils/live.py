@@ -17,6 +17,7 @@ import uuid
 from typing import Any, AsyncIterator, Mapping, Optional
 from urllib.parse import urlencode, quote
 
+from xhs_utils.relay_transport import xhs_actor
 from xhs_utils.http_util import REQUEST_TIMEOUT
 from xhs_utils.xhs_pc import XHSPcAuth
 from xhs_utils.xhs_pc.params import (
@@ -893,19 +894,26 @@ class XHSLiveAPI:
         self.base_url = LIVE_ORIGIN
         self.edith_url = auth.origin("api")
 
+    @xhs_actor
     def _request(self, origin: str, api: str, *, method: str = "GET",
                  data: Any = "", referer: str = "https://www.xiaohongshu.com/",
                  extra_headers: Optional[Mapping[str, str]] = None):
-        context = self.auth.next_sign_context(api)
-        b1 = self.auth.current_b1(context["now"])
-        headers, cookies, body = generate_request_params(
-            self.auth.cookies, api, data, method,
-            user_id=self.auth.user_id, b1=b1, dsl_pair=self.auth.dsl_pair,
-            doc_cookie=self.auth.sign_cookie, tier=context["tier"],
-            sign_context=context,
-            include_client_hints=False,
-            include_trace_headers=origin != self.base_url,
-        )
+        from xhs_utils.xhs_pc.state import REFERENCE_PROFILE
+        if 'sign-request' in REFERENCE_PROFILE.get('capabilities', []) and not self.auth.profile.rap_fingerprint_hex:
+            from xhs_utils.xhs_pc.api import XHS_Apis
+            headers, cookies, body, context, _, _ = XHS_Apis(self.auth).signed_params(
+                api, data, method, include_trace_headers=origin != self.base_url)
+        else:
+            context = self.auth.next_sign_context(api)
+            b1 = self.auth.current_b1(context["now"])
+            headers, cookies, body = generate_request_params(
+                self.auth.cookies, api, data, method,
+                user_id=self.auth.user_id, b1=b1, dsl_pair=self.auth.dsl_pair,
+                doc_cookie=self.auth.sign_cookie, tier=context["tier"],
+                sign_context=context,
+                include_client_hints=False,
+                include_trace_headers=origin != self.base_url,
+            )
         headers["referer"] = referer
         target = origin + api
         headers["user-agent"] = context.get('userAgent', BROWSER_UA)

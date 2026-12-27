@@ -40,6 +40,7 @@ class XHSCreatorAuth(XHSAuth):
     PLATFORM_CONFIG: ClassVar[XHSPlatformConfig] = CREATOR_PLATFORM_CONFIG
 
     platform: str = 'creator'
+    user_id: str = field(default='', repr=False, kw_only=True)
     login_source: str = 'cookie'
     cookies: Any = field(default='', repr=False)
     b1: str = field(default='', repr=False)
@@ -79,6 +80,7 @@ class XHSCreatorAuth(XHSAuth):
         )
         self.host_cookies = self._cookie_store.snapshot()
         self.cookies = cookie_header(values)
+        self.user_id = values.get('x-user-id-creator.xiaohongshu.com') or self.user_id
 
         if self.profile is None:
             self.profile = CreatorDeviceProfile(
@@ -181,7 +183,7 @@ class XHSCreatorAuth(XHSAuth):
         self.ensure_ds_material()
         return self.profile.dsl_pair(timestamp_ms)
 
-    def ensure_ds_material(self, force: bool = False) -> None:
+    def ensure_ds_material(self, force: bool = False, *, defer=None) -> None:
         """Refresh the platform security configuration used by OFB Relay."""
         if not self.profile.session.security_ready:
             return
@@ -198,6 +200,7 @@ class XHSCreatorAuth(XHSAuth):
             proxies=self.proxies,
             force=force,
             http_client=self.http_client,
+            defer=defer,
             cache_identity={
                 'cookies': {k: v for k, v in self.profile.cookie_map.items()
                             if k in _AUTH_COOKIE_KEYS + ('a1', 'web_session_ugc', 'loadts', 'webId')},
@@ -221,7 +224,11 @@ class XHSCreatorAuth(XHSAuth):
             updates,
             source_url or self.origin('api'),
         )
+        if any(k in updates and updates[k] != values.get(k) for k in _AUTH_COOKIE_KEYS):
+            self.user_id = ''
         values.update(updates)
+        if 'x-user-id-creator.xiaohongshu.com' in updates:
+            self.user_id = updates['x-user-id-creator.xiaohongshu.com']
         self.profile.update_cookies(values)
         self.cookies = cookie_header(self.profile.cookie_map)
         self.host_cookies = self._cookie_store.snapshot()

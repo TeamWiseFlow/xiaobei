@@ -12,13 +12,16 @@ try {
   if (base.username || base.password || base.search || base.hash
       || !(base.protocol === 'https:' || base.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname))) throw Error('RELAY_URL_INVALID');
   const started = Date.now(), digest = keyHash(key);
+  const [boundPlatform, tag] = (process.env.XIAOBEI_RELAY_ACTOR || '').split(':');
+  const actor = boundPlatform === JSON.parse(body).platform && /^[a-f0-9]{64}$/.test(tag)
+    ? { 'X-OFB-Account': tag } : {};
   let response;
   for (let attempt = 0; attempt < 2; attempt++) {
     await acquireBudget(base, digest, { maxWaitMs: Math.max(0, Math.min(35000, 75000 - (Date.now() - started))) });
     const remaining = 75000 - (Date.now() - started);
     if (remaining <= 0) throw Object.assign(Error('RELAY_RATE_LIMITED'), { retryAfterSeconds: 1 });
     response = await fetch(new URL('/api/v1/sign/platforms/v1', base), {
-    method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json', 'X-OFB-Key': key },
+    method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json', 'X-OFB-Key': key, ...actor },
     body, signal: AbortSignal.timeout(Math.min(35000, remaining)),
   });
     await observeBudget(base, digest, response.headers, response.status);

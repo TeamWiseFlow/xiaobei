@@ -14,6 +14,7 @@ from typing import Iterator
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+from xhs_utils.relay_transport import signing_as
 from xhs_utils.runtime_logs import append_log, prune_daily_markers
 
 
@@ -101,6 +102,7 @@ def _write_session(auth, *, login_id: str | None = None) -> None:
         "version": 1,
         "login_id": login_id or uuid4().hex,
         "source": "Creator local QR",
+        "user_id": getattr(auth, "user_id", ""),
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "cookies": auth.profile.cookie_map,
         "host_cookie_state": auth._cookie_store.export_state(),
@@ -149,14 +151,16 @@ def creator_api() -> Iterator:
         fcntl.flock(lock_fd, fcntl.LOCK_EX)
         state = _read_session()
         auth_class, api_class = _imports()
-        auth = auth_class.from_cookie(
-            state["cookies"],
-            host_cookie_state=state.get("host_cookie_state") or {},
-            local_storage=state.get("local_storage") or {},
-            session_storage=state.get("session_storage") or {},
-            dsl=state.get("dsl") or "",
-            web_profile_fields=state.get("web_profile_fields") or {},
-        )
+        uid = state["cookies"].get("x-user-id-creator.xiaohongshu.com") or state.get("user_id")
+        with signing_as("xhs", uid):
+            auth = auth_class.from_cookie(
+                state["cookies"], user_id=uid or "",
+                host_cookie_state=state.get("host_cookie_state") or {},
+                local_storage=state.get("local_storage") or {},
+                session_storage=state.get("session_storage") or {},
+                dsl=state.get("dsl") or "",
+                web_profile_fields=state.get("web_profile_fields") or {},
+            )
         saved_session = state.get("session_state") or {}
         for field, key in (
             ("dsllt", "dsllt"),

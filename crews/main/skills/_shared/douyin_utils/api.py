@@ -408,6 +408,8 @@ def collect(name, params, count=20, pages=10):
         values[e["cursor"]] = cursor
     result = []
     seen = set()
+    comments = name in {"comments", "replies"}
+    stalled = 0
     seen_pages = {str(values.get(e["cursor"], e["defaults"].get(e["cursor"], "0")))}
     for page in range(pages):
         values["count"] = str(min(count - len(result), int(values.get("count", 20))))
@@ -441,13 +443,19 @@ def collect(name, params, count=20, pages=10):
             if not isinstance(item, dict):
                 raise DouyinRequestError("PLATFORM_ITEM_INVALID")
             user = item.get("user_info")
-            key = str(
-                item.get("aweme_id")
-                or item.get("cid")
-                or item.get("uid")
-                or (user.get("uid") if isinstance(user, dict) else None)
-                or json.dumps(item, sort_keys=True)
-            )
+            if comments:
+                # All comments on a video share aweme_id. Only the comment ID
+                # identifies a row. Never collapse unrelated anonymous rows.
+                cid = item.get("cid") or item.get("comment_id")
+                key = ("comment", str(cid)) if cid else ("row", json.dumps(item, sort_keys=True))
+            else:
+                key = str(
+                    item.get("aweme_id")
+                    or item.get("cid")
+                    or item.get("uid")
+                    or (user.get("uid") if isinstance(user, dict) else None)
+                    or json.dumps(item, sort_keys=True)
+                )
             if key not in seen:
                 result.append(item)
                 seen.add(key)
@@ -459,6 +467,10 @@ def collect(name, params, count=20, pages=10):
             if batch and len(result) == before:
                 raise DouyinRequestError("PLATFORM_PAGE_NO_PROGRESS")
             continue
+        if comments:
+            stalled = stalled + 1 if len(result) == before else 0
+            if stalled >= 2:
+                break
         cursor = response.get(e.get("response_cursor", e["cursor"]))
         if cursor is None or str(cursor) in seen_pages:
             raise DouyinRequestError("PLATFORM_CURSOR_INVALID")
@@ -488,7 +500,8 @@ def collect(name, params, count=20, pages=10):
         complete = len(result) >= count or not more
         output.update(has_more=more, complete=complete,
                       stop_reason="requested_count" if len(result) >= count else
-                                  "platform_end" if not more else "page_limit")
+                                  "platform_end" if not more else
+                                  "no_progress" if stalled >= 2 else "page_limit")
     if name == "search_users" and values.get("search_filter_value"):
         output["filter_check"] = check_user_filters(output["items"], values)
         if output["filter_check"]["state"] == "mismatch":

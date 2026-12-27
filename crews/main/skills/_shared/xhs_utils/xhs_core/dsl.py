@@ -26,7 +26,7 @@ class DsFetcher:
         self._program: Optional[str] = None
         self._fetched_at = 0.0
         self._binding = None
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
     @property
     def url(self) -> str:
@@ -38,7 +38,7 @@ class DsFetcher:
                                http_client=http_client)[0]
 
     def get_bundle(self, proxies: Optional[dict] = None, force: bool = False,
-                   http_client=None, cache_identity=None) -> tuple[str, str]:
+                   http_client=None, cache_identity=None, defer=None) -> tuple[str, str]:
         # Bind both memory and disk to the device, login, proxy and Relay key.
         inputs = {'app_id': self.app_id, 'referer': self.referer,
                   'proxies': proxies, 'identity': cache_identity}
@@ -74,27 +74,43 @@ class DsFetcher:
                 response = http_client.get(self.url, headers=headers,
                                            proxies=proxies, timeout=8)
             response.raise_for_status()
-            result = compute(profile, 'ds-anchor', {'script': response.text})
-            self._value = str(result['value'])
-            self._program = response.text
-            self._fetched_at = time.time()
-            self._binding = str(cache)
-            if persistent:
-                name = None
-                try:
-                    cache.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-                    fd, name = tempfile.mkstemp(dir=cache.parent, prefix='.ds-')
-                    with os.fdopen(fd, 'w') as stream:
-                        json.dump({'version': 1, 'at': self._fetched_at, 'value': self._value,
-                                   'program': self._program,
-                                   'sha256': _material_hash(self._value, self._program)}, stream)
-                    os.replace(name, cache)
-                except OSError:
-                    pass
-                finally:
-                    if name and os.path.exists(name):
-                        os.unlink(name)
-            return self._value, self._program or ''
+            program, fetched_at = response.text, time.time()
+
+            def store(value):
+                with self._lock:
+                    # A concurrent fetch for another login must not be overwritten.
+                    if self._binding == str(cache) and self._fetched_at > fetched_at:
+                        return
+                    if self._fetched_at <= fetched_at:
+                        self._value, self._program = value, program
+                        self._fetched_at, self._binding = fetched_at, str(cache)
+                    if persistent:
+                        self._save(cache, value, program, fetched_at)
+
+            if defer is not None:
+                # Caller must supply the validated anchor from the first signature.
+                defer.append(store)
+                return '', program
+            value = str(compute(profile, 'ds-anchor', {'script': program})['value'])
+            store(value)
+            return value, program
+
+    @staticmethod
+    def _save(cache, value, program, fetched_at):
+        name = None
+        try:
+            cache.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            fd, name = tempfile.mkstemp(dir=cache.parent, prefix='.ds-')
+            with os.fdopen(fd, 'w') as stream:
+                json.dump({'version': 1, 'at': fetched_at, 'value': value,
+                           'program': program,
+                           'sha256': _material_hash(value, program)}, stream)
+            os.replace(name, cache)
+        except OSError:
+            pass
+        finally:
+            if name and os.path.exists(name):
+                os.unlink(name)
 
     def peek(self) -> Optional[str]:
         return self._value

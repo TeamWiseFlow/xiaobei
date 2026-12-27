@@ -97,7 +97,7 @@ export async function networkProxy(platform) {
   if (!['http:', 'https:', 'socks4:', 'socks5:', 'socks5h:'].includes(url.protocol)) throw new PlatformError('PROXY_INVALID', '平台代理协议不支持');
   return value;
 }
-export async function runBackend(platform, args, { home = stateHome, identityFile, stream = false, timeout, signal, loginJob, onSpawn } = {}) {
+export async function runBackend(platform, args, { home = stateHome, identityFile, stream = false, timeout, signal, loginJob, onSpawn, ticketTransfer } = {}) {
   if (signal?.aborted) throw new PlatformError('CANCELLED', '平台任务已取消');
   let budget = timeout ?? 360000;
   const youtubeWrite = platform === 'youtube' && args[0] === 'item' && ['publish', 'delete'].includes(args[1]);
@@ -120,8 +120,23 @@ export async function runBackend(platform, args, { home = stateHome, identityFil
     env.PLATFORM_API_LOGIN_JOB = loginJob;
     env.PLATFORM_API_LOGIN_OWNER_PID = String(process.pid);
   }
+  const transfer = ticketTransfer && platform === 'kuaishou' && !process.env.PLATFORM_API_CLI && !loginJob &&
+    (args[0] === 'auth' && args[1] === 'status' || args[0] === 'item' && ['list','publish'].includes(args[1]));
   return new Promise((done, reject) => {
-    const child = spawn(command, argv, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const stdio = ['ignore', 'pipe', 'pipe'];
+    delete env.XIAOBEI_KS_TRANSFER;
+    if (transfer) {
+      stdio.push('ipc');
+      env.XIAOBEI_KS_TRANSFER = '1';
+    }
+    const child = spawn(command, argv, { env, stdio });
+    let pending;
+    if (transfer) {
+      const ticket = ticketTransfer.ticket;
+      delete ticketTransfer.ticket;
+      child.once('message', message => { pending = message?.ticket; });
+      if (child.connected) child.send({ ticket }, () => {});
+    }
     if (child.pid) onSpawn?.(child.pid);
     let stdout = '', stderr = '', timedOut = false, killTimer;
     const stop = () => {
@@ -164,6 +179,8 @@ export async function runBackend(platform, args, { home = stateHome, identityFil
         const message = diagnostic.message ? `${base}：${diagnostic.message}` : base;
         return reject(new PlatformError(errorCode, message, ['AUTH_REQUIRED', 'AUTH_EXPIRED'].includes(errorCode) ? 2 : (code || 1), diagnostic));
       }
+      if (transfer && args[0] === 'auth' && result.data?.logged_in && result.data.user?.id && pending)
+        ticketTransfer.ticket = pending;
       done(result);
     });
   });

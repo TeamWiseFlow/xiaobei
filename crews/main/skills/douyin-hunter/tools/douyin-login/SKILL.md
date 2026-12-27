@@ -99,3 +99,5 @@ douyin-login sms-login --code-file /受控目录/code.txt
 ## 会话通道刷新
 
 `douyin-login refresh` 默认只刷新安全材料。`refresh --scope web` 刷新主站页面状态与设备 token；`refresh --scope creator` 刷新独立创作者 token 与对应站点证书；`refresh --scope all` 依次刷新全部通道。保持同一 UID、UA、Cookie 与加密 runtime，不复制其他账号材料。新通道要求配套 Relay 已部署；不支持时报告错误，不修改会话伪装成功。
+
+同一会话只运行一个扫码等待进程。遇到 `QR_POLL_IN_PROGRESS` 时等待原进程返回。遇到 `QR_SESSION_CHANGED` 时检查当前会话与二维码，停止旧轮询。等待状态持续不变时客户端会逐步放慢轮询，状态变化后恢复短间隔。遇到 `RELAY_LOOP_COOLDOWN` 时停止自动初始化和重试，按返回的等待时间检查重复任务。

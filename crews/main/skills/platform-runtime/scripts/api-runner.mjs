@@ -1,4 +1,7 @@
 // 固定版本平台传输的进程入口。浏览器导入会话沿用实际 UA，不重写依赖文件。
+import { createHash } from 'node:crypto';
+import { installTicketTransfer } from './kuaishou-session.mjs';
+import { attachRelayActor } from './relay-actor.mjs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,6 +17,12 @@ import { checkYoutubeMediaResponse } from './youtube-response.mjs';
 import { youtubePublicationObserver } from './youtube-publication.mjs';
 
 const [platform, ...args] = process.argv.slice(2);
+const handoff = platform === 'kuaishou' && process.env.XIAOBEI_KS_TRANSFER === '1' &&
+    process.connected && new Promise(resolve => {
+  process.once('message', data => resolve(data?.ticket));
+  process.once('disconnect', () => resolve());
+});
+delete process.env.XIAOBEI_KS_TRANSFER;
 const root = packageRoot();
 if (platform === 'youtube' && args[0] === 'item' && ['publish', 'delete'].includes(args[1])) {
   process.env.XIAOBEI_YOUTUBE_BROWSER_ADAPTER = new URL('./youtube-browser.mjs', import.meta.url).href;
@@ -41,7 +50,17 @@ try {
     : saved?.device?.browser_identity;
 } catch { /* auth login/status 在没有本地会话时仍须运行 */ }
 
+attachRelayActor(root, platform, args, user);
 process.env.NO_PROXY = process.env.no_proxy = '*,0.0.0.0/0,::/0';
+let outgoing;
+if (handoff) {
+  const sdk = await import(pathToFileURL(join(root, 'dist/platforms/kuaishou/web/client.js')));
+  const identity = { home: stateHome, account: backendAccount(args),
+    key: process.env.OFB_KEY && createHash('sha256').update(process.env.OFB_KEY).digest('hex'),
+    base: process.env.RELAY_BASE_URL, proxy: args.find(v => v.startsWith('--proxy=')) ||
+      (args.includes('--proxy') ? args[args.indexOf('--proxy') + 1] : undefined) };
+  outgoing = installTicketTransfer(sdk, { identity, capture: args[0] === 'auth' }, await handoff);
+}
 const { HttpClient, closeTransports, parseJson } = await import(pathToFileURL(join(root, 'dist/core/http.js')));
 if (identity?.userAgent) {
   if (platform === 'x') {
@@ -102,6 +121,8 @@ Output.prototype.fail = function (error) {
 const { run } = await import(pathToFileURL(join(root, 'dist/cli/dispatch.js')));
 const code = await run([platform, ...args]);
 await closeTransports();
+if (process.connected && code === 0 && outgoing?.())
+  await new Promise(done => process.send({ ticket: outgoing() }, done));
 await new Promise(done => process.stdout.write('', done));
 await new Promise(done => process.stderr.write('', done));
 process.exit(acceptedUnparsed ? 0 : code);
