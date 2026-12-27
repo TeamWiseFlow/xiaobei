@@ -13,7 +13,7 @@ import { qrObserver } from './kuaishou-qr.mjs';
 import { processIdentity } from './login-job.mjs';
 import { xPublicationObserver } from './x-publication.mjs';
 import { checkXResponse, xArticleRequest } from './x-response.mjs';
-import { checkYoutubeMediaResponse } from './youtube-response.mjs';
+import { checkYoutubeMediaResponse, checkYoutubeStudioResponse } from './youtube-response.mjs';
 import { youtubePublicationObserver } from './youtube-publication.mjs';
 
 const [platform, ...args] = process.argv.slice(2);
@@ -95,6 +95,7 @@ const requests = instrumentRequests(HttpClient, { platform, identity: platform =
   observeRequest: xPublication?.request || youtubePublication?.request,
   observeResponse: platform === 'x' ? (input, response) => checkXResponse(input, response, RuntimeError)
     : platform === 'youtube' ? async (input, response) => {
+      if (youtubeWrite) await checkYoutubeStudioResponse(input, response, RuntimeError, parseJson);
       await checkYoutubeMediaResponse(input, response, RuntimeError);
       await youtubePublication?.response(input, response);
     } : qr?.response || observer?.response });

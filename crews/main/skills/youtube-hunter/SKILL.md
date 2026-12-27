@@ -38,7 +38,11 @@ fetch 保存 `note.json`，返回真实 `video_paths`、`audio_paths`、`media_p
 
 登录必须由本技能打开 Camoufox 专属持久 session/profile `youtube`。先执行 `youtube-hunter login --account <alias>`；只有返回窗口 ready、有头、持久身份已确认，才告知用户窗口已打开。等用户在该窗口手动完成 Google/YouTube 登录后，执行 `youtube-hunter export --account <alias>`（别名 login-confirm），再 `youtube-hunter check --account <alias>`。窗口检查用 login-status，不从 profile 数据库或其他浏览器拼 Cookie。
 
-export 先在隔离状态目录导入并在线核验用户，再替换此 alias；失败保留旧会话和窗口，成功关闭窗口。需要 SAPISID 或 __Secure-3PAPISID 及同次完整 HttpOnly 会话，不能只用 document.cookie。Google 可能轮换会话 Cookie；关闭成功导出的窗口，不在该窗口退出账号，失效后重新登录导出，不盲目重试。多账号显式传 `--account`。
+export 先在隔离状态目录导入并在线核验用户，再替换此 alias；失败保留旧会话和窗口，成功默认关闭窗口。需要继续在 Studio 手工操作时使用 `youtube-hunter export --keep-browser --account <alias>`（login-confirm 同样支持），保留原窗口。默认关闭不影响 youtube-publish 按原 profile 启动自己的发布会话；保留的窗口仍由用户操作，自动发布不会接管。
+
+登录校验通过后，若 `youtube-publish` 仅返回 `STUDIO_ACTION_REQUIRED`、底层诊断为 `RISK_CONTROL`，按其 Studio 续接流程处理，不要仅为此重新登录或反复 export。这表示自动上传未取得操作凭据，不能据此判断已登录账号认证失败或无法网页发布；实际 `AUTH_EXPIRED`、身份不符或页面验证要求另行处理。
+
+需要 SAPISID 或 __Secure-3PAPISID 及同次完整 HttpOnly 会话，不能只用 document.cookie。Google 可能轮换会话 Cookie；网页操作后再次 export 再做登录态读取，或用 `youtube-publish reconcile` 在结案时自动刷新。保留窗口时返回 `browser_kept_open:true`，提示后续需要再次导出。不在该窗口退出账号，失效后从原窗口重新导出，不盲目重试。多账号显式传 `--account`，可放子命令前后；`--help` 显示帮助。
 
 代理使用 `PLATFORM_API_YOUTUBE_PROXY`，其次 `PLATFORM_API_PROXY`，再按专属 Camoufox 配置选择；空变量表示直连，不隐式读取 HTTP(S)_PROXY。浏览器登录需 HTTP(S) 出口。会话与错误处理见 [运行库说明](../platform-runtime/references/login.md)。
 

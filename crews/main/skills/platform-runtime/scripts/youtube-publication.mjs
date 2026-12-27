@@ -27,6 +27,10 @@ export function youtubePublicationObserver(parseJson) {
 export function youtubePublicationFailure(diagnostic) {
   const observation = diagnostic?.detail?.youtube_publication;
   const id = idOf(observation?.video_id);
+  const handoff = diagnostic?.code === 'STUDIO_ACTION_REQUIRED'
+    || diagnostic?.code === 'RISK_CONTROL' && diagnostic?.detail?.kind === 'studio_handoff';
+  if (!id && observation?.submission_attempted === false && handoff)
+    return { state: 'awaiting_studio', submission_attempted: false, stage: 'studio_handoff' };
   return { state: id ? 'created' : observation?.submission_attempted === false ? 'failed' : 'unknown',
     submission_attempted: observation?.submission_attempted !== false, stage: observation?.stage || 'unknown',
     ...(id ? { video_id: id, url: 'https://www.youtube.com/watch?v=' + id } : {}) };
@@ -34,7 +38,7 @@ export function youtubePublicationFailure(diagnostic) {
 
 export function youtubePublicationFlags(result) {
   const publication = result?.publication || {};
-  return { created: true, published: false, public: result?.status === 'private' ? false : null,
+  return { created: true, published: publication.source === 'manual_studio_publish', public: result?.status === 'private' ? false : publication.source === 'manual_studio_publish' && publication.visibility === 'public' ? true : null,
     playable: null, metadata_complete: publication.metadata_complete !== false,
     ...(publication.scheduled_at ? { scheduled_at: publication.scheduled_at } : {}) };
 }

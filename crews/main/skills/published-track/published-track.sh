@@ -31,8 +31,8 @@ case "$cmd" in
   set-distribute-status)  exec bash "$SCRIPT_DIR/scripts/set-distribute-status.sh" "$@" ;;
   init-db)                exec bash "$SCRIPT_DIR/scripts/init-db.sh" "$@" ;;
   migrate-v3)             exec bash "$SCRIPT_DIR/scripts/migrate-v3.sh" "$@" ;;
-  *)
-    cat >&2 <<'USAGE'
+  -h|--help|help|'')
+    cat <<'USAGE'
 用法: published-track <子命令> [参数...]
 
 子命令:
@@ -48,6 +48,10 @@ case "$cmd" in
 
 每个子命令支持 --help 或无参调用查看参数（部分子命令）。
 USAGE
+    exit 0
+    ;;
+  *)
+    echo "不支持的子命令: $cmd；使用 published-track --help 查看帮助" >&2
     exit 1
     ;;
 esac
