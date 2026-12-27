@@ -80,5 +80,5 @@ X/TikTok/微博的导出规则见 [运行库登录说明](../crews/main/skills/p
 
 - 架构：[浏览器架构与开发方案](./browser-architecture.md) §3.2
 - HEARTBEAT：`crews/main/HEARTBEAT.md` 约束 4（凌晨跳过 + 等白天）
-- forked cli：`patches/camoufox-cli/`（`cookies export/import` + `identity export`）
+- 浏览器 CLI：`browser/`（`cookies export/import` + `identity export`）
 - 升级：[5.8 基座调研](./openclaw-10.3-baseline-comparison-2026-10-15.md)

@@ -11,7 +11,7 @@
 # 即可启动，唯一要填的 AWK_API_KEY 走环境变量注入，不进镜像层。
 #
 # openclaw/ 源码树（含 .git 元数据）由 build-image.sh 或 CI 流水线在 docker build 之前
-# 注入到仓根，apply-addons.sh 的 git apply --3way 需 .git object store 读补丁头 pre-image blob。
+# 注入到仓根；patches/apply.sh 校验 pin 并严格应用源码补丁。
 
 # ════════════════════════════════════════════════════════════════════
 # Stage 1: build（装齐 immutable 应用层 + 显示栈软件）
@@ -69,10 +69,19 @@ RUN npm install -g pnpm@12.5.1
 
 WORKDIR /opt/xiaobei
 
-# 仓根整体 COPY（.dockerignore 排除 node_modules/dist/.git，但保留 openclaw/.git）
-# docker-bootstrap.sh 在仓根 docker/ 下，apply-addons.sh / setup-crew.sh 在 scripts/ 下，
-# xiaobei-browser runtime 在 browser/ 下，全部随仓根打进镜像。
-COPY . /opt/xiaobei
+# 仅复制构建和运行所需输入；开发资料、历史实现和本机工具不进入镜像。
+# .dockerignore 排除已有依赖和产物，保留补丁校验需要的 openclaw/.git。
+COPY openclaw/ ./openclaw/
+COPY browser/ ./browser/
+COPY awada/ ./awada/
+COPY crews/ ./crews/
+COPY skills/ ./skills/
+COPY scripts/ ./scripts/
+COPY config-templates/ ./config-templates/
+COPY config/daemon.env.template config/.env.template ./config/
+COPY patches/*.patch patches/apply.sh ./patches/
+COPY docker/docker-bootstrap.sh docker/docker-entrypoint.sh docker/weixin-qr.mjs ./docker/
+COPY LICENSE package.json requirements.txt version openclaw.version openclaw-weixin.version.json ./
 
 # The owned interpreter and venv are application files, never persistent user state.
 RUN node scripts/python-runtime.mjs install --root /opt/xiaobei

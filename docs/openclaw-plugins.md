@@ -1,6 +1,6 @@
-# 小贝 5.8.2 的 OpenClaw 插件
+# 小贝的 OpenClaw 插件
 
-小贝基于 OpenClaw Gateway Extended Stable **2026.10.33**，随包提供下列 **50 个插件**。源码安装、预构建包和 Docker 共用 [发行清单](../config-templates/openclaw-plugins.json)。编译保留 Gateway、Plugin SDK 和 Control UI，另保留无插件清单的图像生成公共模块 `image-generation-core`。
+小贝基于 OpenClaw Gateway Extended Stable **2026.10.35**，随包提供下列 **50 个插件**。源码安装、预构建包和 Docker 共用 [发行清单](../config-templates/openclaw-plugins.json)。编译保留 Gateway、Plugin SDK 和 Control UI，另保留无插件清单的图像生成公共模块 `image-generation-core`。
 
 源码安装仍检出完整的上游 Git 源码。小贝按清单安装依赖、编译插件并从成品目录加载。核心 Worker 仍需要上游 `browser` 工作区提供部分编译依赖。预构建包和 Docker 运行层只带保留插件的源码目录。安装使用上游锁定的依赖版本。
 

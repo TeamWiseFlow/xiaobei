@@ -1304,6 +1304,13 @@ main() {
     ui_stage "Installing deck-render runtime"
     install_deck_render
 
+    # Native plugin installation validates existing config before installing.
+    if [[ -f "$OPENCLAW_HOME/openclaw.json" ]]; then
+        run_required_step "Migrating config before channel installation" \
+            "$WISEFLOW_ROOT/$PORTABLE_NODE" "$WISEFLOW_ROOT/scripts/migrate-openclaw-config.mjs" \
+            --config "$OPENCLAW_HOME/openclaw.json" --write
+    fi
+
     # ─── Step 8: openclaw-weixin 插件（幂等）─────────────────
     ui_stage "Installing WeChat plugin"
     install_weixin_plugin

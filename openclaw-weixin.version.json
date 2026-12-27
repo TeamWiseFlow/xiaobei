@@ -11,7 +11,7 @@
   },
   "wecom-openclaw-plugin": {
     "package": "@wecom/wecom-openclaw-plugin",
-    "version": "2026.10.30",
-    "integrity": "sha512-WrqaBtTjkIErjm2KSQsIvMz2dnME/cD22z/zAApd0k2Dvsl/qCGzcrJdzvTJWim0umLiitqvNf8582VR1ZwRjg=="
+    "version": "2026.12.14",
+    "integrity": "sha512-Fymhmo5KZUrHvsB2IZ61H6g6AQY4w0iSYNAUPHoTuhCYgbYTkJ9S+yhhUJ0Z5pw1SBI4YjFpUl7zVOXc1ISzpQ=="
   }
 }

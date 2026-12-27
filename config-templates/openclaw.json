@@ -414,7 +414,7 @@
     "migrations": {
       "modelPolicyAllowlist": true
     },
-    "lastTouchedVersion": "2026.10.33"
+    "lastTouchedVersion": "2026.10.35"
   },
   "talk": {
     "agentId": "main"

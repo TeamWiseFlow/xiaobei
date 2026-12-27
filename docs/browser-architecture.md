@@ -65,7 +65,7 @@ YouTube 发布通过现有 BrowserClient、session 与 lease 操作原 youtube p
 
 `browser/` 是产品运行时，独立依赖树由统一安装器管理。SDK 负责身份生成/映射/启动配置，浏览器内核负责页面实际呈现，Playwright 负责操作；会话、任务所有权、稳定 tab、动作 ref 和结果语义属于我们。公共 `client` / `protocol` 是业务调用边界，直接启动浏览器的本地录制等任务使用受控 driver，不能复制一套 SDK/资产选择逻辑。
 
-`patches/camoufox-cli/` 暂留历史实现。
+历史 CLI 实现已退出产品仓；安装、升级与打包统一使用 `browser/`。
 
 ## 3. 资产、身份和升级边界
 

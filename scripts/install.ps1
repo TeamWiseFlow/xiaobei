@@ -944,6 +944,12 @@ function Main {
     if ($LASTEXITCODE -ne 0) { throw "deck-render runtime install failed" }
     $env:PATH = @($env:PATH, [Environment]::GetEnvironmentVariable('Path', 'User'),
         [Environment]::GetEnvironmentVariable('Path', 'Machine')) -join ';'
+    # Native plugin installation validates existing config before installing.
+    $existingConfig = Join-Path $OpenclawHome "openclaw.json"
+    if (Test-Path $existingConfig) {
+        & $NodeExe (Join-Path $Root "scripts\migrate-openclaw-config.mjs") --config $existingConfig --write
+        if ($LASTEXITCODE -ne 0) { throw "Pre-install configuration migration failed" }
+    }
     Install-WeixinPlugin
 
     if ($isUpdate) {

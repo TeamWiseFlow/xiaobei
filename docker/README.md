@@ -10,6 +10,8 @@
 `docker compose` 的 compose 文件和自动加载的 `.env` 都在 `docker/` 下，必须**在
 `docker/` 下**执行。下文每步会标出当前应在哪个目录。
 
+镜像只复制引擎、浏览器、插件、技能与安装所需文件，不再整仓复制。历史 CLI 实现已移出产品仓；浏览器统一使用 `browser/`，`camoufox-cli` 保留为兼容入口。
+
 ```bash
 # ─── 在仓库根执行 ───────────────────────────────────────────
 # 1. 本地构建镜像（openclaw 源码需先按 openclaw.version 锁定 commit 检出到仓根 openclaw/）
