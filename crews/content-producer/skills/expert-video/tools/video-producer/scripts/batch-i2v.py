@@ -47,14 +47,14 @@ def strip_audio(output: Path) -> tuple[bool, str]:
     try:
         probe = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'a',
                                 '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', str(output)],
-                               capture_output=True, text=True, timeout=30)
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         if probe.returncode:
             return False, f'输出文件无法探测音轨：{probe.stderr[-500:]}'
         if not probe.stdout.strip():
             return True, f'checkpoint: {output} 已无音轨，跳过'
         result = subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(output),
                                  '-map', '0:v:0', '-c:v', 'copy', '-an', str(silent)],
-                                capture_output=True, text=True, timeout=120)
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
         if result.returncode or not silent.is_file() or silent.stat().st_size == 0:
             return False, f'去音轨失败：{result.stderr[-500:]}'
         silent.replace(output)

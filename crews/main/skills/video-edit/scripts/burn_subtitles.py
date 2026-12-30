@@ -43,7 +43,7 @@ def filter_escape(s: str) -> str:
 def probe_video(path: str) -> dict:
     result = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams",
-         "-show_format", "-of", "json", path], capture_output=True, text=True,
+         "-show_format", "-of", "json", path], capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     if result.returncode:
         raise ValueError("ffprobe 失败: " + result.stderr[-500:])

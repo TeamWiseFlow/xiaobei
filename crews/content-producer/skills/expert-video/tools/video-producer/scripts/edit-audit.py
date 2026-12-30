@@ -37,7 +37,7 @@ def number(value, label, minimum=0):
 
 
 def run(command):
-    proc = subprocess.run([str(x) for x in command], capture_output=True, text=True, timeout=600)
+    proc = subprocess.run([str(x) for x in command], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
     if proc.returncode:
         raise ValueError(proc.stderr[-1500:] or '媒体探测失败')
     return proc

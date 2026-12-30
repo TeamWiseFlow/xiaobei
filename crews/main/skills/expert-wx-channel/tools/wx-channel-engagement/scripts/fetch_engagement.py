@@ -39,6 +39,9 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_shared"))
 import channel_login
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[7] / "browser/bridge"))
+from xiaobei_browser import run_cli
+
 # ── 常量 ─────────────────────────────────────────────────────────────────────
 
 PLATFORM = "wx_channel"                          # published-track 表名前缀
@@ -66,7 +69,6 @@ PUBLISHED_TRACK_SCRIPTS = Path(
 ).expanduser()
 UPDATE_METRICS_SH = PUBLISHED_TRACK_SCRIPTS / "update-metrics.sh"
 
-CAMOUFOX_BIN = os.environ.get("CAMOUFOX_CLI", "camoufox-cli")
 FETCH_TIMEOUT_S = 30
 SESSION_CLEANUP_ON_EXIT = True  # 仅 close camoufox session，不动中央存储
 
@@ -126,7 +128,8 @@ def update_metrics_row(row_id: int, metrics: dict) -> dict:
         "--shares", str(metrics.get("shares", 0)),
         "--favorites", str(metrics.get("favorites", 0)),
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=False)
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                            errors="replace", timeout=15, check=False)
     if result.returncode != 0:
         return {"ok": False, "error": result.stderr.strip(), "stdout": result.stdout.strip()}
     try:
@@ -152,8 +155,7 @@ def camoufox_run(args: list[str], *, timeout: int = FETCH_TIMEOUT_S) -> subproce
     # --persistent 固定带：所有 camoufox-cli 命令复用同一 daemon + 同一 profile，
     # 避免每次命令重起 daemon 不带 profile（cookie/登录态不恢复）+ 多 daemon
     # 同 session 冲突互杀（SIGKILL）。--persistent 是 per-call flag，必须每次都带。
-    cmd = [CAMOUFOX_BIN, "--persistent", "--json"] + args
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    return run_cli(["--persistent", "--json", *args], timeout=timeout)
 
 
 def camoufox_open(session: str, url: str) -> None:

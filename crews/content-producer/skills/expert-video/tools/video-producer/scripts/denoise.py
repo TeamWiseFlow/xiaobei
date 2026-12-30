@@ -55,7 +55,7 @@ def die(msg: str, code: int = 1) -> None:
 
 def run(cmd: list[str], timeout: int = 60) -> tuple[int, str, str]:
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
         return r.returncode, r.stdout, r.stderr
     except FileNotFoundError:
         die(f"missing binary: {cmd[0]}")

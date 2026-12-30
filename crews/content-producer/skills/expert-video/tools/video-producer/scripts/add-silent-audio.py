@@ -39,7 +39,7 @@ def die(msg: str) -> None:
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess:
     print(f"[cmd] {cmd[0]} ... ({len(cmd)} args)")
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode != 0:
         die(f"命令失败 (rc={p.returncode}): {p.stderr[:500] or p.stdout[:500]}")
     return p
@@ -50,7 +50,7 @@ def has_audio(path: Path) -> bool:
     p = subprocess.run(
         ["ffprobe", "-v", "quiet", "-select_streams", "a:0",
          "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(path)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     return p.stdout.strip() == "audio"
 
@@ -58,7 +58,7 @@ def has_audio(path: Path) -> bool:
 def probe_duration(path: Path) -> float:
     p = subprocess.run(
         ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", str(path)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     if p.returncode != 0:
         return 0.0

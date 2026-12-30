@@ -77,7 +77,7 @@ def main() -> None:
     try:
         result = subprocess.run(
             [ffprobe, "-v", "quiet", "-print_format", "json", "-show_format", str(video)],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
         )
         duration = float(json.loads(result.stdout).get("format", {}).get("duration", 0))
     except Exception:

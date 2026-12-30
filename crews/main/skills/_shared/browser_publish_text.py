@@ -9,13 +9,12 @@ import sys
 from publish_text import PublishTextError, read_publish_text
 from video_version import verify_upload
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'browser/bridge'))
+from xiaobei_browser import run_cli
+
 
 def browser(session, *args):
-    result = subprocess.run(
-        [os.environ.get('CAMOUFOX_CLI', 'camoufox-cli'), '--session', session,
-         '--persistent', '--json', *args],
-        capture_output=True, text=True, timeout=60,
-    )
+    result = run_cli(['--session', session, '--persistent', '--json', *args], timeout=75)
     if result.returncode:
         raise RuntimeError('BROWSER_COMMAND_FAILED')
     envelope = json.loads(result.stdout)
@@ -62,7 +61,8 @@ def upload_channels_video(args):
     command = ['browser-guide', 'stage-upload', str(source)]
     if args.inbound_root:
         command.extend(['--inbound-root', args.inbound_root])
-    result = subprocess.run(command, capture_output=True, text=True, timeout=120, check=True)
+    result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8',
+                            errors='replace', timeout=120, check=True)
     target = Path(json.loads(result.stdout)['files'][0]['path'])
     try:
         confirmation = verify_upload(target, args.video_approval)

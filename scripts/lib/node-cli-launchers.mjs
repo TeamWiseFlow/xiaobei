@@ -2,7 +2,7 @@ import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // Keep launchers independent of the machine and directory used for installation.
-export function writeNodeCliLauncher(root, name, entry, { platform = process.platform } = {}) {
+export function writeNodeCliLauncher(root, name, entry, { platform = process.platform, browserCompatibility } = {}) {
   const windows = platform === "win32";
   const file = join(root, "bin", windows ? `${name}.cmd` : name);
   const content = windows
@@ -46,5 +46,16 @@ exec "$XIAOBEI_CLI_NODE" "$XIAOBEI_CLI_ROOT/${entry}" "$@"
     if (error.code !== "ENOENT") throw error;
   }
   writeFileSync(file, content, { mode: 0o755 });
+  if (windows && typeof browserCompatibility === "boolean") {
+    const powershell = join(root, "bin", name + ".ps1");
+    const script = [
+      "$xiaobeiBrowserRoot = Join-Path $PSScriptRoot '..\\browser'",
+      "& (Join-Path $xiaobeiBrowserRoot 'scripts\\invoke-cli.ps1') -CliArguments @($args) -RequestInput ([string]::Join([Environment]::NewLine, [string[]]@($input))) -Compatibility:$" + (browserCompatibility ? "true" : "false"),
+      "exit $LASTEXITCODE",
+      "",
+    ].join("\r\n");
+    try { unlinkSync(powershell); } catch (error) { if (error.code !== "ENOENT") throw error; }
+    writeFileSync(powershell, script, { mode: 0o755 });
+  }
   return file;
 }

@@ -67,7 +67,7 @@ def fingerprint(path):
 
 def media_info(path):
     result = subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-show_format',
-                             '-of', 'json', str(path)], capture_output=True, text=True, timeout=30)
+                             '-of', 'json', str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     if result.returncode:
         raise ValueError('媒体无法解码：' + str(path))
     info = json.loads(result.stdout)

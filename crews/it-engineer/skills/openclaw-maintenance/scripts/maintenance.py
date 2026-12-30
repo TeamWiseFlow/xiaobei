@@ -19,7 +19,7 @@ def cli_json(arguments):
         command = [str(Path(executable).expanduser())]
     else:
         raise ValueError("set XIAOBEI_OPENCLAW_CLI or XIAOBEI_OPENCLAW_ENTRY from OFB_ENV.md")
-    result = subprocess.run(command + arguments, capture_output=True, text=True, timeout=45)
+    result = subprocess.run(command + arguments, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45)
     if result.returncode:
         raise ValueError(f"native CLI failed (exit {result.returncode}): {result.stderr.strip()[:1200]}")
     # Do not guess JSON boundaries around unexpected stdout banners.

@@ -12,7 +12,7 @@ from avatar_job import load_avatar_job
 
 
 def run(command):
-    result = subprocess.run(list(map(str, command)), capture_output=True, text=True, timeout=1200)
+    result = subprocess.run(list(map(str, command)), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1200)
     if result.returncode:
         raise ValueError(result.stderr[-2000:] or result.stdout[-2000:])
     return result.stdout

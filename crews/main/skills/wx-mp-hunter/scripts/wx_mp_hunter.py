@@ -26,6 +26,9 @@ from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlsplit, urlunsplit
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[5] / "browser/bridge"))
+from xiaobei_browser import run_cli
+
 
 try:
     import httpx
@@ -41,7 +44,6 @@ except ImportError:
 MP_BASE = "https://mp.weixin.qq.com"
 
 # camoufox-cli 二进制（homepage 专题页流程用临时 session，不绑持久化 profile）
-CAMOUFOX_BIN = os.environ.get("CAMOUFOX_CLI", "camoufox-cli")
 # homepage 流程用的临时 session 名（一次性，不持久化登录态）
 HOMEPAGE_SESSION = "wx_mp_hunter_homepage"
 
@@ -694,8 +696,7 @@ def _rewrite_md_images(
 
 def _camoufox(args: list[str], timeout: int = 60) -> subprocess.CompletedProcess:
     """homepage 流程用临时 session（不绑持久化 profile，不需要登录态）。"""
-    cmd = [CAMOUFOX_BIN, "--session", HOMEPAGE_SESSION, "--json"] + args
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    return run_cli(["--session", HOMEPAGE_SESSION, "--ephemeral", "--json", *args], timeout=timeout)
 
 
 def _camoufox_eval(expr: str, timeout: int = 60) -> Any:

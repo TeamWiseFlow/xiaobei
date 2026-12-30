@@ -184,6 +184,8 @@ Windows 首装和重跑会在原生配置校验前为缺少或空白的 `gateway
 
 仓内 `bin/openclaw`、`bin/xiaobei-browser` 和 `bin/camoufox-cli` 按入口文件自身位置定位项目目录，优先使用项目自带的 `tools/node`，源码环境缺少该运行时时使用 PATH 中的 `node`。浏览器安装器生成的 shell / Windows `.cmd` 入口遵循相同规则，不写入安装机器的绝对路径；`setup-crew.sh` 只维护技能同步与技能 wrapper，不生成这些入口。迁移完整安装目录后，这些入口可继续定位程序文件；服务、配置和用户数据中的路径需按各自迁移流程处理。
 
+Windows 浏览器安装器同时生成 `xiaobei-browser.ps1` / `camoufox-cli.ps1`。在 PowerShell 中显式调用这些入口，参数通过 UTF-8 JSON stdin 进入同一 CLI，输出按 UTF-8 解码为 PowerShell 字符串；不要通过 `.cmd` 传含 `&` 的 URL、复杂 JavaScript 或用户正文。原生 `xiaobei_browser` 工具直接使用共享 client，不经过这些 shell 包装器。新入口需要完整新版安装包中的 adapter/helper，不能只更新远程安装入口或单个 `.cmd`。
+
 GitHub PR CI 检查 Linux/macOS 的便携 pnpm 离线启动、补丁应用、依赖安装、引擎构建、CLI 入口与技能依赖重复安装。发布 workflow 在上传 tarball 前对 Linux 包执行首装和重跑升级，检查用户配置、工作区文件、登录态文件和 API key 保留；冒烟跳过浏览器下载与微信扫码，服务托管及真实平台登录仍需实际环境验证。
 
 `prepare-portable-pnpm.mjs` 从仓根 `package.json` 的 `packageManager` 读取 pnpm 版本及 SHA-512，下载并校验 launcher 和四个平台对应的 `@pnpm/exe.*` 原生包，保留 `tools/pnpm/bin/pnpm.mjs` 安装入口。原生文件按启动器支持的 `pnpm-native` / `pnpm-native.exe` 路径放在 pnpm 根目录，与 `dist/` 同级，确保生命周期脚本能找到内置的 node-gyp。pnpm 12 的 npm 包不再含 `dist/pnpm.mjs`，只复制 launcher 会在首次使用时额外下载原生文件，因此 tarball 必须携带目标平台的原生文件；引擎的 `node_modules` 仍由用户安装时重建。PR CI 使用 `--platform host` 准备本机包，禁止启动器联网下载，验证版本和 node-gyp 脚本；Linux/macOS 还会在隔离项目中直接调用 `install.sh`、`install-atomgit.sh` 的真实依赖安装函数，检查完整命令参数。重试次数通过 pnpm 12 支持的进程环境变量 `PNPM_CONFIG_FETCH_RETRIES=5` 设置，不使用其 CLI 不支持的 `--fetch-retries`；请求超时和并发参数保持不变。发布使用默认 `--platform all` 准备四个平台，再用 portable Node 验证 Linux 入口。包结构、校验或安装参数失败会在 OpenClaw clone/build 前报错。下载超时按连续无进展计算，持续收到数据的慢速下载可继续完成。

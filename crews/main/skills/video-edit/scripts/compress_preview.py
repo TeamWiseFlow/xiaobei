@@ -86,7 +86,7 @@ def probe_dimensions(path: Path) -> tuple[int, int]:
         result = subprocess.run(
             ["ffprobe", "-v", "quiet", "-print_format", "json",
              "-show_entries", "stream=width,height", str(path)],
-            capture_output=True, text=True, timeout=30, check=True,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=True,
         )
         info = json.loads(result.stdout)
         st = (info.get("streams") or [{}])[0]
@@ -112,7 +112,7 @@ def ffmpeg_compress(src: Path, dest: Path, crf: int, scale: float | None) -> boo
         "-movflags", "+faststart", str(dest),
     ]
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
     except subprocess.TimeoutExpired:
         log(f"crf={crf} scale={scale}: timed out")
         return False

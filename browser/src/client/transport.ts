@@ -19,7 +19,9 @@ export function exchange(endpoint: string, request: Request): Promise<Response> 
     const timer = setTimeout(() => finish(new RuntimeError(sent ? "OUTCOME_UNKNOWN" : "DAEMON_UNAVAILABLE",
       sent ? "Response deadline exceeded; do not replay the action" : "Connection deadline exceeded")),
       Math.max(1, request.deadlineMs - Date.now()));
-    socket.once("connect", () => { sent = true; socket.end(frame); });
+    // The JSON newline delimits the request. Keep the pipe writable until the
+    // response arrives; half-closing a Windows named pipe can close both ends.
+    socket.once("connect", () => { sent = true; socket.write(frame); });
     socket.on("data", chunk => {
       try {
         const line = reader.push(chunk);

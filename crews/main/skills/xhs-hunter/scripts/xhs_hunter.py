@@ -114,7 +114,7 @@ def _process_identity(pid) -> str | None:
             fields = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()
             return None if fields[0] in {'Z', 'X'} else f'linux:{fields[19]}'
         result = subprocess.run(['ps', '-p', str(pid), '-o', 'stat=', '-o', 'lstart='],
-                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=2)
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=2)
         fields = result.stdout.strip().split(maxsplit=1)
         return fields[1] if result.returncode == 0 and len(fields) == 2 and not fields[0].startswith(('Z', 'X')) else None
     except (OSError, ValueError, TypeError, IndexError, subprocess.TimeoutExpired):

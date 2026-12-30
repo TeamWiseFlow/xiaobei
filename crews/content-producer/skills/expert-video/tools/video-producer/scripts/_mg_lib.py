@@ -324,7 +324,7 @@ def encode_frames(fdir: Path, out_mp4: Path, fps: float, crf: str, preset: str,
                 "-vf", "format=yuv420p",
                 "-c:v", "libx264", "-crf", crf, "-preset", preset, "-threads", threads,
                 str(tmp)]
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode != 0:
         raise MgError(f"编码失败 (rc={p.returncode}): {p.stderr[:500]}")
     os.replace(tmp, out_mp4)
@@ -333,7 +333,7 @@ def encode_frames(fdir: Path, out_mp4: Path, fps: float, crf: str, preset: str,
 def probe_duration(path: Path) -> float:
     p = subprocess.run(
         ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", str(path)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     if p.returncode != 0:
         return 0.0
@@ -347,7 +347,7 @@ def probe_frame_rate(path: Path) -> str | None:
     p = subprocess.run(
         ["ffprobe", "-v", "quiet", "-select_streams", "v:0",
          "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0", str(path)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     return p.stdout.strip() or None
 
@@ -357,7 +357,7 @@ def probe_size(path: Path) -> tuple[int, int] | None:
     p = subprocess.run(
         ["ffprobe", "-v", "quiet", "-select_streams", "v:0",
          "-show_entries", "stream=width,height", "-of", "csv=p=0", str(path)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     out = p.stdout.strip()
     if not out:
@@ -392,7 +392,7 @@ def fit_video_blur_pad(src: Path, dst: Path, w: int, h: int, fps: float,
     cmd += ["-filter_complex", vf,
             "-an", "-c:v", "libx264", "-crf", crf, "-preset", preset, "-threads", threads,
             str(dst)]
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode != 0:
         raise MgError(f"底视频归一失败 (rc={p.returncode}): {p.stderr[:500]}")
     return dst

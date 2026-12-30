@@ -3,11 +3,15 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from urllib.parse import urlparse
 
 from . import state
 from .transport import RedditError
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'browser/bridge'))
+from xiaobei_browser import run_cli
 
 SESSION = 'reddit'
 
@@ -16,13 +20,11 @@ def call(*args):
     proxy = state.proxy()
     if proxy and urlparse(proxy).scheme not in ('http', 'https'):
         raise RedditError('PROXY_INVALID', 'Reddit 浏览器登录需要 HTTP(S) 代理。')
-    command = [os.environ.get('CAMOUFOX_CLI', 'camoufox-cli'), '--session', SESSION,
-               '--persistent', '--headed', '--json']
+    command = ['--session', SESSION, '--persistent', '--headed', '--json']
     if proxy:
         command.extend(['--proxy', proxy])
     try:
-        result = subprocess.run(command + list(args), capture_output=True, text=True,
-                                timeout=60, check=True)
+        result = run_cli(command + list(args), timeout=75, check=True)
         output = json.loads(result.stdout)
         if not (output.get('success') is True or output.get('ok') is True or
                 args[0] == 'info' and isinstance(output.get('running'), bool)):

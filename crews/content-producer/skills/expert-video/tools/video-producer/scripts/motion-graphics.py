@@ -412,7 +412,7 @@ def prepare_base_video(spec: dict, ctx: dict, work_dir: Path, enc: dict) -> Path
              "-t", f"{ctx['dur']:.3f}", "-an",
              "-c:v", "libx264", "-crf", enc["crf"], "-preset", enc["preset"],
              "-threads", enc["threads"], str(prepped)]
-        p = subprocess.run(cmd, capture_output=True, text=True)
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if p.returncode != 0:
             die(f"底视频裁剪失败: {p.stderr[:500]}")
     else:

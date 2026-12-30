@@ -689,7 +689,7 @@ def validate_audio(path: Path, fmt: str, sample_rate: int | None) -> float:
         raise ValueError("TTS 音频为空")
     raw = ["-f", "s16le", "-ar", str(sample_rate or 24000), "-ac", "1"] if fmt == "pcm" else []
     probe = subprocess.run(["ffprobe", "-v", "error", *raw, "-show_format", "-show_streams",
-                            "-of", "json", str(path)], capture_output=True, text=True, timeout=30)
+                            "-of", "json", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     try:
         info = json.loads(probe.stdout)
         duration = float(info.get("format", {}).get("duration", 0))
@@ -700,7 +700,7 @@ def validate_audio(path: Path, fmt: str, sample_rate: int | None) -> float:
         raise ValueError("TTS 音频无有效音轨或时长不大于0")
     decoded = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-xerror",
                               *_audio_input_args(path, fmt, sample_rate), "-map", "0:a:0",
-                              "-f", "null", "-"], capture_output=True, text=True, timeout=600)
+                              "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
     if decoded.returncode:
         raise ValueError("TTS 音频不能完整解码")
     return duration
@@ -710,7 +710,7 @@ def _true_peak(path: Path, fmt: str, sample_rate: int | None) -> float:
     """Measure decoded true peak; use the same source for the avatar and final mix."""
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-nostdin", *_audio_input_args(path, fmt, sample_rate),
            "-af", "loudnorm=I=-16:TP=-2.5:LRA=11:print_format=json", "-f", "null", "-"]
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
     if result.returncode:
         raise ValueError(f"TTS 真峰值测量失败：{result.stderr[-500:]}")
     match = re.search(r'\{\s*"input_i"\s*:[\s\S]*?\}', result.stderr)
@@ -739,7 +739,7 @@ def protect_audio_peak(path: Path, fmt: str, sample_rate: int | None) -> dict:
         cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
                *_audio_input_args(path, fmt, sample_rate), "-af", f"volume={gain:.3f}dB",
                *encoding, str(candidate)]
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
         if result.returncode:
             raise ValueError(f"TTS 峰值保护失败：{result.stderr[-500:]}")
         after = _true_peak(candidate, fmt, sample_rate)
@@ -932,7 +932,7 @@ def get_audio_duration(filepath: Path) -> float:
         result = subprocess.run(
             ["ffprobe", "-v", "quiet", "-print_format", "json",
              "-show_format", str(filepath)],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
         )
         if result.returncode == 0:
             data = json.loads(result.stdout)

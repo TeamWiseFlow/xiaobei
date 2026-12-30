@@ -94,7 +94,7 @@ def update_metrics_row(
             cmd += [flag, str(temp_paths[-1])]
             if flag == "--deep-file":
                 cmd += ["--deep-source", "xhs:creator_datacenter"]
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=False)
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15, check=False)
     finally:
         for path in temp_paths:
             path.unlink(missing_ok=True)

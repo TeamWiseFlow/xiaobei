@@ -40,7 +40,7 @@ def font_available(platform: str | None = None, windows_dir: Path | None = None)
                    for name in ('msyhl.ttc', 'msyh.ttc', 'msyhbd.ttc'))
     if shutil.which('fc-list'):
         result = subprocess.run(['fc-list', ':lang=zh', 'family'],
-                                capture_output=True, text=True, timeout=15, check=False)
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15, check=False)
         if result.returncode == 0 and font_family(platform) in result.stdout:
             return True
     if platform == 'darwin':

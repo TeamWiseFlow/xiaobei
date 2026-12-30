@@ -224,6 +224,7 @@ export function createXiaobeiBrowserTool(
       const options: Data = {
         deadlineMs: timeout,
         ...(p.leaseToken ? { leaseToken: required(p, "leaseToken") } : {}),
+        ...(signal ? { signal } : {}),
       };
       const send = async (name: string, params: Data = {}) => {
         signal?.throwIfAborted();

@@ -48,7 +48,7 @@ wx-channel-engagement login-confirm   # 短窗口 settle 验证（30s）+ close 
 # （二维码页还活着，无需重新扫码）；已确认仍未就位 → 重跑 login 生成新二维码
 ```
 
-`login` 与 `wechat-channels-publish login` 共用同一实现。只有返回 `ok: true`、`qr_verified: true` 与 `qr_path` 时才发送图片本身；二维码位于跨域 iframe 时仍在标准父页面截图验证，不直开 iframe。主文档没有 `data:image` 不代表没出码；错误文字需结合截图及祖先裁剪后的可见区域，不能仅匹配 `innerText`。
+`login` 与 `wechat-channels-publish login` 共用同一实现。二维码最多等待 30 秒；明确的冷启动未就绪最多等待原会话 120 秒，不另起浏览器。导航期间只重试读取页面的探针，命令结果未知时不重放。只有返回 `ok: true`、`qr_verified: true` 与 `qr_path` 时才发送图片本身；二维码位于跨域 iframe 时仍在标准父页面截图验证，不直开 iframe。主文档没有 `data:image` 不代表没出码；错误文字需结合截图及祖先裁剪后的可见区域，不能仅匹配 `innerText`。
 
 `already_logged_in: true` 时无需扫码。`QR_NOT_READY` 返回的 `diagnostic_path` 仅供排查，不发送为二维码。`LOGIN_PENDING` 先用 `login-confirm` 续接，需换码时显式刷新同一 profile：
 ```bash

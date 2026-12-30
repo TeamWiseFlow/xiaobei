@@ -86,7 +86,7 @@ def _run_ffmpeg(cmd: list[str], label: str, timeout: int = 600) -> None:
         with open(stderr_path, "w") as stderr_fh:
             result = subprocess.run(
                 wrapped_cmd, stdout=subprocess.DEVNULL, stderr=stderr_fh,
-                text=True, timeout=timeout,
+                text=True, encoding="utf-8", errors="replace", timeout=timeout,
             )
         if result.returncode != 0:
             tail = _tail_file(stderr_path, 2000)
@@ -119,7 +119,7 @@ def ffprobe_duration(path: str) -> float:
         result = subprocess.run(
             ["ffprobe", "-v", "quiet", "-print_format", "json",
              "-show_format", path],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
         )
         if result.returncode == 0:
             data = json.loads(result.stdout)
@@ -134,7 +134,7 @@ def ffprobe_dimensions(path: str) -> tuple[int, int]:
         result = subprocess.run(
             ["ffprobe", "-v", "quiet", "-print_format", "json",
              "-select_streams", "v:0", "-show_streams", path],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
         )
         if result.returncode == 0:
             data = json.loads(result.stdout)
@@ -156,7 +156,7 @@ def ffprobe_has_audio(path: str) -> bool:
         result = subprocess.run(
             ["ffprobe", "-v", "quiet", "-select_streams", "a",
              "-show_entries", "stream=codec_type", "-of", "csv=p=0", path],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
         )
         return bool(result.stdout.strip())
     except subprocess.SubprocessError:

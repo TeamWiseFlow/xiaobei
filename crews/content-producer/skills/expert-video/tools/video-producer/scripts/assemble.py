@@ -56,7 +56,7 @@ def die(msg: str) -> None:
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess:
     print(f"[cmd] {cmd[0]} ... ({len(cmd)} args)")
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode != 0:
         die(f"命令失败 (rc={p.returncode}): {p.stderr[:500] or p.stdout[:500]}")
     return p
@@ -65,7 +65,7 @@ def run(cmd: list[str]) -> subprocess.CompletedProcess:
 def probe_duration(path: Path) -> float:
     p = subprocess.run(
         ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", str(path)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     if p.returncode != 0:
         return 0.0
@@ -81,7 +81,7 @@ def probe_audio(path: Path) -> tuple[int, int] | None:
         ["ffprobe", "-v", "quiet", "-select_streams", "a:0",
          "-show_entries", "stream=sample_rate,channels",
          "-of", "csv=p=0", str(path)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     out = p.stdout.strip()
     if not out:
@@ -98,7 +98,7 @@ def has_audio(path: Path) -> bool:
     p = subprocess.run(
         ["ffprobe", "-v", "quiet", "-select_streams", "a:0",
          "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(path)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     return p.stdout.strip() == "audio"
 
@@ -213,7 +213,7 @@ def has_video(path: Path) -> bool:
     p = subprocess.run(
         ["ffprobe", "-v", "quiet", "-select_streams", "v:0",
          "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(path)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     return p.stdout.strip() == "video"
 
@@ -227,7 +227,7 @@ def probe_video(path: Path) -> tuple[int, int, int] | None:
         ["ffprobe", "-v", "quiet", "-select_streams", "v:0",
          "-show_entries", "stream=width,height,avg_frame_rate",
          "-of", "csv=p=0", str(path)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     out = p.stdout.strip()
     if not out:
@@ -249,7 +249,7 @@ def probe_frame_rate(path: Path) -> str | None:
     p = subprocess.run(
         ["ffprobe", "-v", "quiet", "-select_streams", "v:0",
          "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0", str(path)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     out = p.stdout.strip()
     return out or None

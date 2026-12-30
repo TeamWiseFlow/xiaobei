@@ -59,12 +59,18 @@ if (build) run([npm, "run", "build"]);
 run([join(root, "scripts", "install-playwright.mjs"), "--root", root, ...(assets ? [] : ["--skip-browser"])]);
 if (!existsSync(join(browser, "dist", "client", "index.js")))
   throw new Error("Browser distribution has no built client");
+if (process.platform === "win32") {
+  for (const helper of ["scripts/invoke-cli.ps1", "scripts/python-cli.mjs"]) {
+    if (!existsSync(join(browser, helper)))
+      throw new Error("Browser distribution is missing its Windows CLI helper: " + helper);
+  }
+}
 for (const [name, entry] of [
   ["xiaobei-browser", "browser/dist/cli.js"],
   ["camoufox-cli", "browser/dist/compat/cli.js"],
 ]) {
   if (process.platform !== "win32") chmodSync(join(root, entry), 0o755);
-  writeNodeCliLauncher(root, name, entry);
+  writeNodeCliLauncher(root, name, entry, { browserCompatibility: name === "camoufox-cli" });
 }
 if (global)
   run([npm, "install", "--global", "--ignore-scripts", "--no-audit", "--no-fund", browser]);

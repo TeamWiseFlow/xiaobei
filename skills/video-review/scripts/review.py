@@ -98,7 +98,7 @@ def die(msg: str, code: int = 3) -> None:
 def run(cmd: list[str], timeout: int = 60) -> tuple[int, str, str]:
     """Run a subprocess, return (exit, stdout, stderr)."""
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
         return r.returncode, r.stdout, r.stderr
     except FileNotFoundError:
         die(f"missing binary: {cmd[0]}")
@@ -143,7 +143,7 @@ def extract_frames(video: str, duration: float, out_dir: Path) -> list[dict]:
                    "-vf", "showinfo", "-vsync", "0", "-q:v", "2"]
             cmd += ["-update", "1"] if pct == 100 else ["-frames:v", "1"]
             try:
-                proc = subprocess.run(cmd + [str(frame_path)], capture_output=True, text=True, timeout=60)
+                proc = subprocess.run(cmd + [str(frame_path)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
             except subprocess.TimeoutExpired:
                 item["error"] = "frame decode timeout"
                 break

@@ -1,6 +1,6 @@
 ---
 name: browser-guide
-description: 使用xiaobei受管浏览器操作网页、处理登录与验证码、本地媒体上传暂存、原帖引用截图和失效引用恢复。优先调用 xiaobei_browser；平台登录与业务操作遵循对应平台技能。
+description: 使用xiaobei受管浏览器操作网页、处理登录与验证码、Windows CLI 调用、本地媒体上传暂存、原帖引用截图和失效引用恢复。优先调用 xiaobei_browser；平台登录与业务操作遵循对应平台技能。
 metadata:
   openclaw:
     emoji: 🌐
@@ -14,7 +14,10 @@ metadata:
 - 搜索方法与站点规则读取 **`smart-search`**。当前 crew 已配置且任务命中能力时，优先使用 **`douyin-hunter` / `xhs-hunter` / `tiktok-hunter` / `kuaishou-hunter` / `x-hunter` / `weibo-hunter` / `wx-mp-hunter`**；采集失败不自动改用浏览器绕行。
 - 平台发布、本人作品取数和登录使用对应专家包、hunter 及其 wrapper。不要用通用浏览器会话代开平台专属登录窗口。
 - 已有脚本继续使用 `xiaobei-browser`、兼容入口 `camoufox-cli` 或共享 client；它们与工具连接同一套 runtime。需要保存中间结果的多步骤 CLI 操作写入脚本，不临时拼接 shell 命令链。
+- Windows PowerShell 需要 CLI 时显式使用安装器生成的 `xiaobei-browser.ps1`；兼容既有命令用 `camoufox-cli.ps1`。这些入口通过 JSON stdin 传递参数、按 UTF-8 读取结果，再返回 PowerShell Unicode 字符串。不要用 `.cmd` 承载 URL 查询参数、JavaScript 或用户正文，也不要手工为 `&`、引号、百分号反复转义。Python 工具使用已有的共享桥接，不自行启动 `.cmd`。
 - 工具不可用或返回 `BROKER_REQUIRED` 时，交 IT engineer 检查插件和生命周期服务。不要改用原生 `browser`、Chrome/CDP，或自行运行 systemd/循环保活。
+
+✅ Windows PowerShell 单次打开：`xiaobei-browser.ps1 --session default --json open 'https://example.com/search?type=content&q=test'`。多步骤工作仍使用脚本或原生工具，不拼命令链。原生 `xiaobei_browser` 已可用时继续优先用工具。
 
 ## 页面操作
 
@@ -48,6 +51,7 @@ metadata:
 
 ## 错误与收尾
 
+- 冷启动由共享 client 等待同一代 session 就绪，最长 120 秒；`starting` 期间不另起浏览器。真正返回 `START_TIMEOUT` 时读取原会话 status，保留 profile，不反复 start/open 或 stop 重建；只有明确原动作未派发且会话已就绪时才重新操作。
 - `SESSION_BUSY`：等待占用任务结束；不关闭会话、不换名并发。`CAPACITY_EXCEEDED`：核对归属后清理自己已结束的会话，runtime 不会驱逐最老窗口。
 - 有头窗口跨 exec 存活由插件的 broker 持有，不需要 nohup、setsid 或另起 systemd daemon。`BROKER_REQUIRED` 交 IT 用 `openclaw-maintenance` 核对插件与生命周期服务；不绕开 broker。平台 export 完成后主动关窗可能是正常收尾，按对应技能结果判断。
 - `OUTCOME_UNKNOWN`、超时或动作发出后的断连：先核对页面和实际业务结果，不自动重放发布、支付或提交。deadline 不代表动作已经取消。

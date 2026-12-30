@@ -80,7 +80,7 @@ def loop_signal(url, body):
 def budget(action, base, key, **extra):
     data = {'action': action, 'base': base, 'digest': hashlib.sha256(key.encode()).hexdigest(), **extra}
     try:
-        result = subprocess.run(['node', str(BUDGET)], input=json.dumps(data), text=True,
+        result = subprocess.run(['node', str(BUDGET)], input=json.dumps(data), text=True, encoding="utf-8", errors="replace",
                                 capture_output=True, timeout=40, check=False)
         value = json.loads(result.stdout)
     except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
