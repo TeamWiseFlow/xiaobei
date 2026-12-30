@@ -1,4 +1,5 @@
 import type { ChannelMeta, ChannelPlugin } from "openclaw/plugin-sdk/core";
+import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
 import type { ClawdbotConfig } from "./runtime-api.js";
 import {
   buildProbeChannelStatusSummary,
@@ -20,6 +21,7 @@ import type { ResolvedAwadaAccount, AwadaConfig } from "./types.js";
 import { AwadaConfigJsonSchema } from "./config-schema.js";
 import { sendTextToAwada } from "./send.js";
 import { filterAwadaReply } from "./reply-filter.js";
+import { awadaConversationPeer } from "./policy.js";
 
 const meta: ChannelMeta = {
   id: "awada",
@@ -147,6 +149,50 @@ export const awadaPlugin: ChannelPlugin<ResolvedAwadaAccount> = {
   }),
   messaging: {
     transformReplyPayload: filterAwadaReply,
+    resolveOutboundSessionRoute: ({ cfg, accountId, agentId, target, currentSessionKey }) => {
+      // user:/chat: and legacy addresses can be delivered, but cannot identify
+      // the receiving transcript. Never invent a peer from a display name.
+      const address = decodeAwadaTo(target);
+      if (!address?.session) return null;
+      const account = resolveAwadaAccount({ cfg, accountId });
+      const { serviceAccountId } = address.session;
+      if (
+        !account.enabled ||
+        !account.configured ||
+        address.session.accountId !== account.accountId ||
+        address.session.configuredLane !== account.lane ||
+        typeof serviceAccountId !== "string" ||
+        !serviceAccountId.trim() ||
+        !address.lane.trim()
+      ) {
+        return null;
+      }
+      const peer = awadaConversationPeer(address, serviceAccountId);
+      const id = peer.kind === "group" ? address.channel_id : address.user_id_external;
+      if (!id.trim()) return null;
+      const route = resolveAgentRoute({
+        cfg,
+        accountId: account.accountId,
+        channel: "awada",
+        peer,
+      });
+      // A message-tool forward has the source turn's writer, not the recipient's.
+      if (
+        route.agentId !== agentId ||
+        (currentSessionKey && currentSessionKey !== route.sessionKey)
+      ) {
+        return null;
+      }
+      return {
+        sessionKey: route.sessionKey,
+        baseSessionKey: route.sessionKey,
+        peer,
+        chatType: peer.kind,
+        from: `awada:${id}`,
+        to: target,
+        recipientSessionExact: true,
+      };
+    },
     targetResolver: {
       looksLikeId: (raw) => /^(?:awada:|user:|chat:)/.test(raw),
       resolveTarget: async ({ input }) => {

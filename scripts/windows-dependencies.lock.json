@@ -1,0 +1,19 @@
+{
+  "git": {
+    "version": "2.56.1",
+    "file": "PortableGit-2.56.1-64-bit.7z.exe",
+    "url": "https://registry.npmmirror.com/-/binary/git-for-windows/v2.56.1.windows.1/PortableGit-2.56.1-64-bit.7z.exe",
+    "sha256": "9dd04a608ceb5f6ab32a73709e0ecb159d211da71b697c45ff81f6dd0c6b49c7",
+    "format": "7z-sfx",
+    "required": ["bin/bash.exe", "usr/bin/cygpath.exe", "cmd/git.exe"]
+  },
+  "ffmpeg": {
+    "version": "8.1.4",
+    "file": "ffmpeg-8.1.4-win32-x64-gpl.tar.xz",
+    "url": "https://registry.npmmirror.com/-/binary/ffmpeg-builds/v8.1.4/ffmpeg-8.1.4-win32-x64-gpl.tar.xz",
+    "sha256": "49f168d1eccbc27d46fb16190b6372b3e0087da4e76ff207088f77ed78a8fa06",
+    "format": "tar",
+    "stripComponents": 1,
+    "required": ["bin/ffmpeg.exe", "bin/ffprobe.exe"]
+  }
+}

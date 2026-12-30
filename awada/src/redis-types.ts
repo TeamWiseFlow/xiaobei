@@ -57,6 +57,8 @@ export interface InboundEvent {
   payload: Payload;
 }
 export interface OutboundTarget {
+  /** Local reply address only. Excluded from the Relay envelope and submission fingerprint. */
+  session?: { accountId: string; configuredLane: string; serviceAccountId: string };
   platform?: string;
   tenant_id: string;
   lane: string;

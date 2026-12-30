@@ -409,7 +409,20 @@ def fetch_post_list(session: str) -> list[dict]:
     # 等页面加载（wujie 初始化 + shadow DOM 渲染）
     time.sleep(5)
     # 3. eval JS 解析 innerText
-    raw = camoufox_eval(session, _LIST_PARSE_JS)
+    #    2026-12-30 实测：wujie 渲染可能超过 5s，innerText 还是空的（返回 empty innerText）
+    #    → 空结果时每 5s 重试，最多再等 25s，避免整轮 fetch-all 全部 NOT_ON_FIRST_PAGE
+    for attempt in range(6):
+        raw = camoufox_eval(session, _LIST_PARSE_JS)
+        posts = _parse_post_list_raw(raw)
+        if posts:
+            return posts
+        if attempt < 5:
+            time.sleep(5)
+    return []
+
+
+def _parse_post_list_raw(raw: str) -> list[dict]:
+    """解析 _LIST_PARSE_JS 的返回；空/异常时返回 []"""
     if not raw:
         return []
     try:

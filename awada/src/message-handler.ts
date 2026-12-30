@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   formatAgentEnvelope,
   resolveEnvelopeFormatOptions,
@@ -96,7 +97,14 @@ export async function dispatchAwadaMessage(params: {
     lane: event.meta.lane || account.lane,
   };
   const target = buildOutboundTarget(event.meta);
-  const to = encodeAwadaTo(target);
+  const to = encodeAwadaTo({
+    ...target,
+    session: {
+      accountId,
+      configuredLane: account.lane,
+      serviceAccountId: event.meta.provider_account_id ?? event.meta.tenant_id,
+    },
+  });
   let transcript: string | undefined;
   const voiceMessageId = awadaVoiceMessageId(event);
   if (voiceMessageId) {
@@ -323,13 +331,18 @@ export function createAwadaMessageHandler(params: {
   const chatHistories = new Map<string, HistoryEntry[]>();
   const keys = new Set<string>();
   const replies = createAwadaReplyCoalescer();
-  const enqueue = createAwadaSequentialQueue({
-    onTaskTimeout: (key, timeout) => {
-      params.runtime?.error(
-        `awada: turn exceeded ${timeout} ms in ${key}; releasing the chat queue`,
-      );
-    },
-  });
+  // A queued turn can outlive the call that admitted it. Register the queue's
+  // continuations in the account monitor context, keeping each claim's own
+  // cancellation, access checks and settlement callbacks on the entry.
+  const enqueue = AsyncLocalStorage.bind(
+    createAwadaSequentialQueue({
+      onTaskTimeout: (key, timeout) => {
+        params.runtime?.error(
+          `awada: turn exceeded ${timeout} ms in ${key}; releasing the chat queue`,
+        );
+      },
+    }),
+  );
   const resolveDelay = () =>
     core.channel.debounce.resolveInboundDebounceMs({ cfg: readConfig(), channel: "awada" });
   const debouncer = core.channel.debounce.createInboundDebouncer<Entry>({
@@ -350,14 +363,29 @@ export function createAwadaMessageHandler(params: {
       !isAwadaLocalCommand(extractAwadaText(event)) &&
       !core.channel.commands.isControlCommandMessage(extractAwadaText(event), readConfig()),
     onFlush: (entries, createFlush) => {
-      const active = entries.filter((entry) => !entry.lifecycle?.abortSignal.aborted);
+      const active: Entry[] = [];
+      const cancelled: AwadaIngressLifecycle[] = [];
       for (const entry of entries) {
-        if (!active.includes(entry)) entry.replyTicket?.discard();
+        if (entry.lifecycle?.abortSignal.aborted) {
+          entry.replyTicket?.discard();
+          cancelled.push(entry.lifecycle);
+        } else {
+          active.push(entry);
+        }
       }
       const aggregate = fanInChannelIngressLifecycles(active.map((entry) => entry.lifecycle));
       return createFlush({
         lifecycle: aggregate.lifecycle,
         dispatch: async (lifecycle) => {
+          // A claim can be cancelled while waiting for the preceding debounce
+          // slot. Release it separately so it cannot cancel the rest of the batch.
+          if (cancelled.length) {
+            await fanInChannelIngressLifecycles(cancelled)
+              .cancel()
+              .catch(() => {
+                params.runtime?.error("awada: failed to release cancelled ingress");
+              });
+          }
           if (!active.length) return;
           const last = active[active.length - 1]!;
           const event =
