@@ -10,9 +10,9 @@ metadata:
         - ffmpeg
         - ffprobe
 ---
-# AIGC Video Gen — 百炼 Wan3.0 / HappyHorse、火山 Seedance、MiniMax Hailuo
+# AIGC Video Gen — 百炼 HappyWan / Wan3.0、火山 Seedance、MiniMax Hailuo
 
-直连阿里云百炼业务空间 / Token Plan Wan3.0、火山方舟 Seedance 或 MiniMax Hailuo 端点生成视频片段（声画同出）。同模型声画同步出，无需单独 TTS。百炼业务空间 `qwen-audio-3.1-tts-next` 提供独立声音场景生成能力（`audio` 子命令），一次输出人声、背景音、音效和环境音。
+直连阿里云百炼业务空间 / Token Plan HappyWan、火山方舟 Seedance 或 MiniMax Hailuo 端点生成视频片段（声画同出）。百炼视频默认 `happywan`，回退 `wan3.0-video`。同模型声画同步出，无需单独 TTS。百炼业务空间 `qwen-audio-3.1-tts-next` 提供独立声音场景生成能力（`audio` 子命令），一次输出人声、背景音、音效和环境音。
 
 > 本 skill 是公共能力，供 main agent（`video-edit` 素材补充环节的"为组装目的 AIGC 补充"）和 content-producer 共同调用。
 
@@ -20,8 +20,8 @@ metadata:
 
 | 平台 | 环境变量 | 视频模型 | 音频模型 |
 |------|---------|---------|---------|
-| 百炼业务空间 | `WORKSPACE_ID` + `MODELSTUDIO_API_KEY`（或 `DASHSCOPE_API_KEY`） | `wan3.0-video-prime` → `wan3.0-video` | `qwen-audio-3.1-tts-next` |
-| 百炼 Token Plan | `AWK_API_KEY` | `wan3.0-video` | — |
+| 百炼业务空间 | `WORKSPACE_ID` + `MODELSTUDIO_API_KEY`（或 `DASHSCOPE_API_KEY`） | `happywan` → `wan3.0-video` | `qwen-audio-3.1-tts-next` |
+| 百炼 Token Plan | `AWK_API_KEY` | `happywan` → `wan3.0-video` | — |
 | 火山引擎方舟 | `VOLC_SEEDANCE_API_KEY` | `doubao-seedance-2-5-260628`、`doubao-seedance-2-0-fast-260128` | — |
 | MiniMax Hailuo | `MINIMAX_API_KEY` | `MiniMax-H3` | — |
 
@@ -30,7 +30,7 @@ metadata:
 - **入口脚本**（共享逻辑在 `scripts/aigc_common.py`）：
   - `scripts/gen_minimax.py` — MiniMax Hailuo 视频生成（含 `--ref-audio` 多模态参考）
   - `scripts/gen_volc.py` — 火山引擎 Seedance 视频生成
-  - `scripts/gen_dashscope.py` — 百炼业务空间 / Token Plan Wan3.0 视频
+  - `scripts/gen_dashscope.py` — 百炼业务空间 / Token Plan HappyWan 视频与 Wan3.0 回退
   - `scripts/gen_audio.py` — 百炼业务空间声音场景生成与已有结果恢复
   - `scripts/audio_media.py` — 完整解码计时与受限 WAV 占位头修复
 - **音频固定业务空间**：`audio` 直接调用百炼业务空间，不受 MiniMax/火山视频凭据影响；可显式传 `--platform dashscope`，其他平台直接报错。缺完整业务空间凭据退出码2，不回退 Token Plan、legacy 或其他供应商。
@@ -61,19 +61,34 @@ Agent 读到此报错后的处理流程：
 
 ### 百炼模型选择规则
 
-先按凭据确定端点模式，再选择模型。业务空间默认使用统一模型 `wan3.0-video-prime`，无需按任务拼接模型名称；Token Plan 使用 `wan3.0-video`，legacy 端点保留原有按模式候选链。
+先按凭据确定端点模式，再选择模型。业务空间和 Token Plan 均默认使用统一模型 `happywan`，无需按任务拼接模型名称；legacy 端点保留原有按模式候选链。
 
 | 模式 | 业务空间首选模型 | Token Plan 首选模型 | 输入 |
 |------|----------------|-------------------|------|
-| **t2v** | `wan3.0-video-prime` | `wan3.0-video` | 仅提示词 |
-| **i2v** | `wan3.0-video-prime` | `wan3.0-video` | `--image` 首帧；Wan3.0 还可配 `--last-frame` 尾帧 |
-| **r2v** | `wan3.0-video-prime` | `wan3.0-video` | Wan3.0 图片/视频/音频参考 |
+| **t2v** | `happywan` | `happywan` | 仅提示词 |
+| **i2v** | `happywan` | `happywan` | `--image` 首帧、`--last-frame` 尾帧或首尾帧 |
+| **r2v** | `happywan` | `happywan` | 图片/视频/音频参考 |
 
-- 业务空间候选链：`wan3.0-video-prime` → `wan3.0-video`，所有模式共用；不回退 HappyHorse。
-- Token Plan 默认仅 `wan3.0-video`，不尝试未登记的 prime；显式指定 HappyHorse 时仍校验其旧能力。legacy 候选链：`happyhorse-1.1-{mode}` → `happyhorse-1.0-{mode}` → `wan2.7-{mode}`。
+- 业务空间与 Token Plan 候选链均为 `happywan` → `wan3.0-video`，所有模式共用。HappyWan 使用标准版，不自动切换任何 prime 模型。
+- 超过 Wan3.0 的显式时长、参考数量、提示词长度或本地图片大小上限，或仅传尾帧时，只运行 HappyWan。不要为回退缩短时长、删减素材或截断提示词。远端素材的实际时长、尺寸和格式仍须符合对应模型限制，由服务端核验。
+- legacy 候选链：`happyhorse-1.1-{mode}` → `happyhorse-1.0-{mode}` → `wan2.7-{mode}`；显式指定旧模型仍校验其旧能力。
 - `gen_dashscope.py` 自动沿当前端点的候选链回退，不切换端点或凭据。
 - **`--model <id>` 可显式覆盖**（关闭候选链 fallback，只用该模型）；非必要不覆盖。
-- 显式模型也执行素材与参数校验；Wan3.0 必须使用业务空间凭据。
+- 显式模型也执行素材与参数校验；HappyWan/Wan3.0 使用业务空间或 Token Plan，`wan3.0-video-prime` 仅保留业务空间显式调用兼容。
+
+### HappyWan 参数、素材与提示词
+
+生成百炼视频前阅读 [HappyWan 提示词指导](references/happywan-prompts.md)，按任务组织主体、动作、参考素材、镜头和声音；不要直接沿用其他供应商的提示词标签。
+
+- 支持 `480P` / `720P` / `1080P`，2–45秒或 `--duration -1` 智能时长，输出24fps；CLI 默认仍为8秒、720P、9:16、有声。`happywan` 不支持4K/HDR。
+- `--image`、`--last-frame` 支持首帧、仅尾帧、首尾帧；脚本对这些模式发送 `ratio=adaptive`，先准备目标比例的图片。首尾帧与 `--ref-image` / `--ref-video` / `--ref-audio` 互斥。
+- 参考图最多50张、参考视频最多10段、参考音频最多10段，合计最多70份。图片单张≤30MB、单边240–8000px、宽高比≤8:1；支持 JPEG/PNG/BMP/WEBP/HEIC/HEIF/TIFF/GIF，首尾帧 GIF 仅取第一帧。
+- 视频为 MP4/MOV，单段2–45秒、各段合计≤45秒、24–60fps、单文件≤200MB；音频为 WAV/MP3，单段2–45秒、各段合计≤45秒、单文件≤15MB。图片可用公网 URL、本地路径、data URI 或 OSS 临时 URL；音视频参数使用公网 URL 或 OSS 临时 URL，本 CLI 不编码本地音视频。
+- 文生/图生自动发送 `reference_task_type=auto`，参考生自动发送 `reference`。提示词与媒体至少提供一项；HappyWan 提示词上限25000字符。多素材按各类型的传入顺序分别引用 `@图1`、`@视频1`、`@音频1`，说明沿用和排除的内容。
+- HappyWan 编辑必须显式传 `--reference-task-type edit --ref-video <URL> --ratio adaptive --duration -1`；延长用 `--reference-task-type extend --ref-video <URL> --ratio adaptive`，仅传视频素材，提示词说明向前/向后/双向延长。单向延长仅输出新增段，需后期拼回；双向延长输出含原片的完整段。
+- `--reference-task-type` 是 HappyWan 专用控制；显式使用时不回退 Wan3.0，避免丢失任务类型约束。普通文生/图生/参考生省略此参数即可自动选择并保留兼容回退。
+
+接口：[HappyWan 使用指南](https://docs.bailian.console.aliyun.com/zh/model-studio/happywan-guide)、[API 参考](https://docs.bailian.console.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)。
 
 ### Wan3.0 参数与素材
 
@@ -138,14 +153,14 @@ Agent 读到此报错后的处理流程：
 
 ### 模式与时长上限
 
-| 模式 | 触发条件 | 百炼 Wan3.0（业务空间/Token Plan） | 百炼显式 HappyHorse | 火山 Seedance | MiniMax Hailuo |
-|------|---------|-------------------|----------------|-------------|---------------|
-| t2v | 无媒体输入 | 2–30s 或 -1 | 3–15s | 2.5：4–30s；fast：4–15s | 4–15s |
-| i2v | `--image` 首帧 | 2–30s 或 -1，支持尾帧 | 3–15s，仅首帧 | 2.5：4–30s；fast：4–15s | 4–15s |
-| r2v | 参考素材 | 2–30s 或 -1，视频输入+输出≤30s | 3–15s，单张参考图 | 2.5：4–30s；fast：4–15s | 4–15s |
+| 模式 | 触发条件 | 百炼 HappyWan | 百炼 Wan3.0 回退 | 百炼显式 HappyHorse | 火山 Seedance | MiniMax Hailuo |
+|------|---------|--------------|----------------|----------------|-------------|---------------|
+| t2v | 无媒体输入 | 2–45s 或 -1 | 2–30s 或 -1 | 3–15s | 2.5：4–30s；fast：4–15s | 4–15s |
+| i2v | 首帧/尾帧 | 2–45s 或 -1，支持仅尾帧 | 2–30s 或 -1，尾帧需配首帧 | 3–15s，仅首帧 | 2.5：4–30s；fast：4–15s | 4–15s |
+| r2v | 参考素材 | 2–45s 或 -1 | 2–30s 或 -1，视频输入+输出≤30s | 3–15s，单张参考图 | 2.5：4–30s；fast：4–15s | 4–15s |
 
 **脚本规划规则**（调用方约定，本脚本不强制）：
-- 常规工作流每个片段时长 **不得超过 15 秒**；明确使用 Wan3.0 或 Seedance 2.5 长镜头时可到30秒
+- 常规工作流每个片段时长 **不得超过 15 秒**；明确需要长镜头或连续多镜头时，HappyWan 可到45秒，Wan3.0 / Seedance 2.5 可到30秒；不要仅因模型上限提高就延长原分镜。
 - 超过所选模型上限的内容**必须在脚本中拆成多个片段**
 
 ### 转场片段规范（i2v 首尾帧插值）
@@ -154,7 +169,7 @@ Agent 读到此报错后的处理流程：
 
 - **首帧 / 尾帧图**分别取自前后两段素材的关键帧；**选帧即锁定景别**——首帧景别偏松会导致整段转场弃用重生成，用与前后段匹配的景别帧做首帧。
 - prompt 必须含**风格对齐要求**：对齐相邻素材的材质 / 光影 / 色调。AIGC 画风漂移是通病，靠「母题延续」弱化——用前后段共享的核心意象（如瞳孔→光晕→数据面板）做过渡主体，prompt 里写明。
-- 转场片段**帧率由生成端决定，无 CLI 参数指定**；Wan3.0 输出30fps，其他模型按成片核验。与主素材帧率不一致时由拼接工具统一。
+- 转场片段**帧率由生成端决定，无 CLI 参数指定**；HappyWan 输出24fps，Wan3.0 输出30fps，其他模型按成片核验。与主素材帧率不一致时由拼接工具统一。
 - 生成后先**抽帧自检**（确认首尾之间是真实渐变而非硬切、画风可接受），再进拼接；首版不满意时重生成优于硬修。
 
 ## Run
@@ -172,7 +187,7 @@ aigc-video-gen \
   --output output_videos/<topic>/generations/01.mp4
 
 # 显式指定模型（关闭候选链 fallback）
-aigc-video-gen --platform dashscope --model "wan3.0-video" --image first-frame.png --last-frame last-frame.png \
+aigc-video-gen --platform dashscope --model "happywan" --image first-frame.png --last-frame last-frame.png \
   --prompt "<声画同出描述>" --output output_videos/<topic>/generations/01.mp4
 
 # r2v（用户提供参考图，人物故事）
@@ -180,11 +195,11 @@ aigc-video-gen --ref-image character_reference.jpg \
   --prompt "<声画同出描述>" --duration 8 --ratio 9:16 \
   --output output_videos/<topic>/generations/02.mp4
 
-# Wan3.0 多模态参考（需业务空间凭据；无声输出可加 --no-audio）
-aigc-video-gen --platform dashscope --model "wan3.0-video" \
+# HappyWan 多模态参考（业务空间或 AWK_API_KEY；无声输出可加 --no-audio）
+aigc-video-gen --platform dashscope \
   --ref-image character_reference.jpg --ref-image product_reference.jpg \
   --ref-audio "https://example.com/reference.mp3" \
-  --prompt "图1的人物展示图2的产品，按音频1的节奏动作" --duration 10 \
+  --prompt "人物外观参考@图1，产品外观参考@图2，展示动作跟随@音频1的节奏，保持产品形状一致。" --duration 10 \
   --output output_videos/<topic>/generations/03.mp4
 
 # 显式指定 MiniMax 平台
@@ -246,17 +261,18 @@ aigc-video-gen audio --resume douyin/outputs/<work>/audio/scene.json \
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--prompt` | 按模型 | 声画描述：旁白文案 + BGM + 音效；Wan3.0 传媒体时可省略 |
-| `--duration` | 8 | 视频时长（秒），范围见模式表；Wan3.0 / Seedance 支持 -1 智能时长 |
+| `--prompt` | 按模型 | 声画描述；HappyWan/Wan3.0 传媒体时可省略，先读 HappyWan 提示词指导 |
+| `--duration` | 8 | HappyWan 2–45秒，Wan3.0 2–30秒；HappyWan / Wan3.0 / Seedance 支持 -1 智能时长 |
 | `--ratio` | `9:16` | 画面比例 |
-| `--resolution` | `720P` | Wan3.0 `480P` / `720P` / `1080P`；HappyHorse `720P` / `1080P`；火山 `480P` / `720P` |
+| `--resolution` | `720P` | HappyWan/Wan3.0 `480P` / `720P` / `1080P`；HappyHorse `720P` / `1080P`；火山 `480P` / `720P` |
 | `--image` | — | 首帧图像路径（i2v 模式） |
-| `--last-frame` | — | 尾帧图像路径；Wan3.0 / Seedance 支持，HappyHorse 不支持 |
+| `--last-frame` | — | 尾帧图像路径；HappyWan 支持仅尾帧，Wan3.0 / Seedance 需配首帧，HappyHorse 不支持 |
 | `--prev-segment` | — | 上一段视频本地路径：脚本自动抽取其末帧作为本段首帧（人物故事首尾帧对齐，与 `--image` 互斥） |
-| `--ref-image` | — | 用户参考图；Wan3.0 可重复传入最多10张，HappyHorse 仅一张 |
-| `--ref-video` | — | Wan3.0 / Seedance / MiniMax 参考视频 URL；Wan3.0 可重复传入最多5段 |
-| `--ref-audio` | — | Wan3.0 / Seedance / MiniMax 参考音频 URL；Wan3.0 可重复传入最多5段，Wan3.0 / Seedance 2.5 支持仅音频参考 |
-| `--no-audio` | off | Wan3.0 / Seedance 关闭输出声音；默认为有声视频 |
+| `--ref-image` | — | 用户参考图；HappyWan 最多50张，Wan3.0 最多10张，HappyHorse 仅一张 |
+| `--ref-video` | — | 参考视频 URL；HappyWan 最多10段，Wan3.0 最多5段 |
+| `--ref-audio` | — | 参考音频 URL；HappyWan 最多10段，Wan3.0 最多5段；HappyWan / Wan3.0 / Seedance 2.5 支持仅音频参考 |
+| `--reference-task-type` | 按输入自动选择 | HappyWan 的 auto/reference/edit/extend；编辑或延长需显式指定，使用时不回退 Wan3.0 |
+| `--no-audio` | off | HappyWan / Wan3.0 / Seedance 关闭输出声音；默认为有声视频 |
 | `--platform` | auto | 覆盖平台自动检测：`volcengine` / `dashscope` / `minimax`；不指定则按 env 自动判 |
 | `--model` | auto | 显式指定模型 ID（关闭候选链 fallback）；不指定则按模式走首选 + 候选链 |
 | `--output` | required | 输出 MP4 路径（必须在 `output_videos/` 或 `<platform>/outputs/` 下，供应商脚本内部 `ensure_safe_output` 校验） |
@@ -281,7 +297,7 @@ aigc-video-gen audio --resume douyin/outputs/<work>/audio/scene.json \
 
 ## Output
 
-- **视频生成**：MP4 视频片段 + 同名 `.json` metadata；百炼记录实际使用模型、端点模式、请求比例与发送比例、声音开关
+- **视频生成**：MP4 视频片段 + 同名 `.json` metadata；百炼记录实际使用模型、兼容候选链、端点模式、请求比例与发送比例、声音开关及 HappyWan 任务类型
 - **声音场景生成**：WAV/MP3 + 同名 `.json` metadata，记录模型、业务空间、提示词、参考来源、输出参数、音频链接/ID、生成与实测时长及 request_id；不保存参考音频 Base64
 - 决策审计：workdir 下 `decisions.log`（append-only，记候选链 fallback）
 

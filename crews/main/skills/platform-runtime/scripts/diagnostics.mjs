@@ -1,6 +1,6 @@
 // 错误诊断只保留定位所需字段；不转发请求体、响应正文、请求头或 stderr。
 import { isVideoSubmit } from './weibo-video.mjs';
-const ERROR_CODES = new Set(['ERROR', 'USAGE', 'UNSUPPORTED', 'CONFIRM_REQUIRED', 'AUTH_REQUIRED', 'AUTH_EXPIRED', 'NOT_IMPLEMENTED', 'RISK_CONTROL', 'NETWORK', 'UPSTREAM', 'SIGN_UNAVAILABLE', 'OFB_KEY_MISSING', 'OFB_KEY_INVALID', 'RELAY_URL_INVALID', 'RELAY_RATE_LIMITED', 'INVALID_INPUT', 'MATERIAL_UNAVAILABLE']);
+const ERROR_CODES = new Set(['ERROR', 'USAGE', 'UNSUPPORTED', 'CONFIRM_REQUIRED', 'AUTH_REQUIRED', 'AUTH_EXPIRED', 'STUDIO_ACTION_REQUIRED', 'NOT_IMPLEMENTED', 'RISK_CONTROL', 'NETWORK', 'UPSTREAM', 'SIGN_UNAVAILABLE', 'OFB_KEY_MISSING', 'OFB_KEY_INVALID', 'RELAY_URL_INVALID', 'RELAY_RATE_LIMITED', 'INVALID_INPUT', 'MATERIAL_UNAVAILABLE']);
 const RELAY_OPERATIONS = {
   kuaishou: ['capabilities', 'bootstrap-material', 'falcon', 'sig3', 'encrypt', 'decrypt', 'kwf', 'kws', 'fingerprint-report', 'like-token'],
   tiktok: ['capabilities', 'guarded-request', 'request', 'ticket-guard', 'aws-v4', 'x-bogus', 'frontier', 'shop', 'im-access'],
@@ -96,6 +96,12 @@ export function safeDiagnostic(error, { redact, saved } = {}) {
         && typeof publication.submission_attempted === 'boolean') {
       detail.publication = { stage: publication.stage, submission_attempted: publication.submission_attempted };
     }
+    const youtube = error.detail.youtube_publication;
+    if (youtube && ['preparing', 'media_upload', 'post_submit', 'post_response', 'metadata_update'].includes(youtube.stage)
+        && typeof youtube.submission_attempted === 'boolean') {
+      detail.youtube_publication = { stage: youtube.stage, submission_attempted: youtube.submission_attempted };
+      if (typeof youtube.video_id === 'string' && /^[A-Za-z0-9_-]{11}$/.test(youtube.video_id)) detail.youtube_publication.video_id = youtube.video_id;
+    }
     if (Object.keys(detail).length) diagnostic.detail = detail;
   }
   return diagnostic;
@@ -151,7 +157,7 @@ export function instrumentRequests(HttpClient, { platform, identity, requestPoli
     }
     const current = describeRequest(platform, input, this);
     last = current;
-    let attempted = false;
+    let attempted = false, responded = false;
     try {
       if (requestPolicy) {
         input = requestPolicy(input, this);
@@ -161,15 +167,16 @@ export function instrumentRequests(HttpClient, { platform, identity, requestPoli
       if (observeRequest) observeRequest(input);
       attempted = true;
       const response = await original.call(this, input);
-      if (observeResponse) await observeResponse(input, response);
+      responded = true;
       if (current) {
         current.status = response.status;
         const type = response.headers?.get('content-type')?.split(';')[0].trim();
         if (type && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(type)) current.content_type = type;
       }
+      if (observeResponse) await observeResponse(input, response);
       return response;
     } catch (error) {
-      if (current && attempted) current.transport_error = true;
+      if (current && attempted && !responded) current.transport_error = true;
       throw error;
     }
   };

@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from creator_session import CreatorSessionMissing, creator_api, observe  # noqa: E402
 from apis.xhs_readiness import VideoReadinessError  # noqa: E402
 from apis.xhs_submission import NoteSubmissionError  # noqa: E402
+from verify_publication import verify_with_api  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "_shared"))
 from publish_text import PublishTextError, read_publish_text  # noqa: E402
 from video_version import verified_video  # noqa: E402
@@ -41,6 +42,7 @@ def publish(args, body: str, topics: list[dict]) -> dict:
         "type": 1 if args.private else 0,
         "topics": [topic["name"] for topic in topics],
         "ai_declaration": args.ai_declaration,
+        "original_declaration": args.original,
     }
     if args.mode == "image":
         note_info["images"] = args.images
@@ -49,9 +51,14 @@ def publish(args, body: str, topics: list[dict]) -> dict:
         if args.cover:
             note_info["cover"] = args.cover
 
+    success, message, response = False, '', None
+    verification, session_error = None, None
     try:
         with creator_api() as api:
             success, message, response = api.post_note(note_info)
+            if success and (submitted_id := _note_id(response if isinstance(response, dict) else {})):
+                # Keep the same locked account/client throughout submission and observation.
+                verification = verify_with_api(api, submitted_id)
     except CreatorSessionMissing:
         raise
     except VideoReadinessError as exc:
@@ -70,13 +77,17 @@ def publish(args, body: str, topics: list[dict]) -> dict:
                             else '尚未提交笔记；按错误修正后可在原发布授权内继续，无需用户重复固定口令。')
                            + str(exc)[:160]}
     except Exception as exc:
-        observe("publish", "unknown", error_type=type(exc).__name__)
-        return {
-            "ok": False,
-            "error": "SUBMISSION_UNKNOWN",
-            "stage": "unknown", "submission_attempted": None, "accepted": None,
-            "message": f"提交结果不确定，平台可能已收单。{SUBMISSION_RECOVERY}。错误：{str(exc)[:160]}",
-        }
+        if success and _note_id(response if isinstance(response, dict) else {}):
+            # A local session-save failure cannot undo known platform acceptance.
+            session_error = type(exc).__name__
+        else:
+            observe("publish", "unknown", error_type=type(exc).__name__)
+            return {
+                "ok": False,
+                "error": "SUBMISSION_UNKNOWN",
+                "stage": "unknown", "submission_attempted": None, "accepted": None,
+                "message": f"提交结果不确定，平台可能已收单。{SUBMISSION_RECOVERY}。错误：{str(exc)[:160]}",
+            }
 
     code = response.get("code") if isinstance(response, dict) else None
     progress = ((response.get('_xiaobei_publication') or {}) if isinstance(response, dict) else {})
@@ -102,12 +113,17 @@ def publish(args, body: str, topics: list[dict]) -> dict:
             "message": f"平台返回成功但未给出笔记 ID。{SUBMISSION_RECOVERY}",
         }
     observe("publish", "ok", **progress)
-    receipt_message = "平台已接受并返回作品 ID；无需重发，公开与可播放状态按实际核实结果记录"
+    if verification is None:
+        verification = {'method': 'creator_posted_notes', 'state': 'query_failed',
+                        'attempts': 0, 'observed': {}, 'latency_ms': 0}
+    if session_error:
+        verification['session_error'] = session_error
+    if verification['state'] == 'listed':
+        receipt_message = "平台已接受，Creator 作品列表已查到该 ID；无需重发。公开可见与可播放状态尚未独立核实"
+    else:
+        receipt_message = "平台已接受并返回作品 ID；列表暂未核实，不改变提交成功结果，无需重发"
     if (progress.get('readiness') or {}).get('reason') == 'auth_unavailable':
-        receipt_message = (
-            "发布已提交成功，平台已接受并返回作品 ID；无需重发。"
-            "转码状态查询认证不足，工具尚未核实可播放状态；无需因此重新登录 Creator。"
-        )
+        receipt_message += "。转码查询缺少 PC 网页认证，工具未核实可播放状态；无需因此重新登录 Creator。"
     return {
         "ok": True,
         "accepted": True,
@@ -119,6 +135,7 @@ def publish(args, body: str, topics: list[dict]) -> dict:
         "public": None,
         "playable": None,
         **progress,
+        "verification": verification,
         "note_id": note_id,
         "url": f"https://www.xiaohongshu.com/explore/{note_id}",
     }
@@ -173,6 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--private", action="store_true")
     parser.add_argument("--ai-declaration", action="store_true",
                         help="声明笔记含 AI 合成内容")
+    parser.add_argument("--original", action="store_true", help="声明原创内容")
     args = parser.parse_args(argv)
     try:
         body = read_publish_text(args.body)

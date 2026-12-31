@@ -176,6 +176,7 @@ export async function deliverAwadaReply(params: {
       payload: batch,
       sourceEventId: params.inboundEventId,
       requestId: params.requestId ? `${params.requestId}-${index}` : undefined,
+      accountId: account.accountId,
       beforeSend: params.beforeSend,
       signal: params.signal,
     });

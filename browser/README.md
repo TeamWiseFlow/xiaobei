@@ -40,9 +40,28 @@ Identity schema v2 records the SDK and fpgen identity. Old v1, corrupt or popula
 - `@wiseflow/browser/driver`: controlled SDK launcher for isolated rendering/recording, sharing the same SDK/assets. Normal session callers use the client.
 - `dist/cli.js`: `xiaobei-browser`, default persistent `default` profile.
 - `dist/compat/cli.js`: `camoufox-cli` grammar/envelope; implicit ephemeral behavior retained, use `--persistent` when needed.
-- `bridge/xiaobei_browser.py`: explicit Node + JS with JSON stdin and no shell, not a Python Camoufox SDK. Supply `node=` / `XIAOBEI_BROWSER_NODE`, and `home=` for isolated tests.
+- On Windows, installation also creates `bin/xiaobei-browser.ps1` and `bin/camoufox-cli.ps1`. Use these explicitly in PowerShell: argument arrays travel as UTF-8 JSON stdin, and stdout/stderr are decoded as UTF-8 before stdout enters the Unicode PowerShell pipeline. Existing `.cmd` launchers remain compatibility entries; they cannot protect payloads already reparsed by cmd.exe.
+- `bridge/xiaobei_browser.py`: explicit Node + JS with UTF-8 JSON stdin and no shell, not a Python Camoufox SDK. It prefers the installation's portable Node; `node=` / `XIAOBEI_BROWSER_NODE` override it. `request()` accepts action/params and `home=` for isolated tests. `run_cli()` accepts the existing CLI argument list and returns a subprocess result with the native v1 envelope; specify `--persistent` or `--ephemeral` explicitly. Python tools use this bridge rather than launching a bare command or a `.cmd` file.
 
 `--request-file FILE` / `--request-stdin` accept `{ "action": "eval", "params": { "expression": "document.title" } }` and optional requestId. Task ownership uses lease acquire/renew/wait/release and `--lease-token`. UTF-8 output is a single JSON result. A timeout after dispatch means `OUTCOME_UNKNOWN`; do not retry side effects automatically. `close --all` remains unsupported.
+
+The shared client waits up to 120 seconds for an admitted starting generation
+before dispatching the first operation. CLI, Python and Gateway callers share
+that wait; status stays read-only. A generation change or cancellation stops
+before action dispatch. A genuine startup timeout remains a failure and does
+not trigger another daemon or replay an uncertain operation. The broker has
+transport headroom around this startup budget. External process timeouts must
+also allow startup plus the intended action's own deadline.
+
+On Windows, pass complex JavaScript, selectors, text and paths through a structured
+input source or the Python bridge. Do not route those values through `.cmd` argv.
+Login continuation files containing lease tokens must be regular files in private
+directories: POSIX checks ownership/mode, and Windows checks the file and parent
+ACL using the bundled PowerShell helper. Only the current user, SYSTEM and
+Administrators may have access; the check does not change existing permissions.
+An ACL check failure requires correcting the state location or its permissions,
+not disabling the check. This does not mark native Windows acceptance complete;
+`doctor.windowsNativeVerified` remains false until that acceptance is performed.
 
 ## OpenClaw plugin and lifecycle service
 

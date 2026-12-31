@@ -5,7 +5,7 @@
 # 三供应商脚本拆分：
 #   scripts/gen_minimax.py    — MiniMax Hailuo 视频
 #   scripts/gen_volc.py       — 火山引擎 Seedance
-#   scripts/gen_dashscope.py  — 百炼业务空间 / Token Plan Wan3.0 视频
+#   scripts/gen_dashscope.py  — 百炼业务空间 / Token Plan HappyWan 视频，Wan3.0 回退
 #   scripts/gen_audio.py      — 百炼业务空间 Qwen Audio 声音场景生成
 #
 # Dispatch 顺序：

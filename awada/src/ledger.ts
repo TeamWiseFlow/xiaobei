@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { stringifyAwadaJson, type GatewayCredentials, type OperationReceipt } from "./api.js";
 import { tryGetAwadaRuntime } from "./runtime.js";
+import { awadaSendContext, logAwadaSend, type AwadaSendContext } from "./send-diagnostics.js";
 
 type Submission = {
   fingerprint: string;
@@ -85,48 +86,90 @@ export async function withAwadaSubmissionLedger(
   body: unknown,
   submit: () => Promise<OperationReceipt>,
   owner?: string,
+  diagnostic: AwadaSendContext = awadaSendContext(credentials, { requestId }),
 ): Promise<OperationReceipt> {
-  const runtime = tryGetAwadaRuntime();
-  if (!runtime) {
-    if (owner) throw new Error("Awada session submission requires persistent runtime state");
-    return submit(); // Standalone API consumers own their persistence.
+  const started = performance.now();
+  let stage = "ledger_open";
+  let receiptReceived = false;
+  logAwadaSend("submission.start", diagnostic);
+  try {
+    const runtime = tryGetAwadaRuntime();
+    if (!runtime) {
+      if (owner) throw new Error("Awada session submission requires persistent runtime state");
+      return await submit(); // Standalone API consumers own their persistence.
+    }
+    const store = runtime.state.openKeyedStore<Submission>({
+      namespace: awadaSubmissionNamespace(credentials),
+      maxEntries: 20_000,
+      overflowPolicy: "reject-new",
+    });
+    const key = hash(requestId);
+    stage = "ledger_fingerprint";
+    const pending = {
+      fingerprint: hash(stringifyAwadaJson(body)),
+      requestId,
+      createdAt: Date.now(),
+      ...(owner ? { owner } : {}),
+    };
+    stage = "ledger_register";
+    await store.registerIfAbsent(key, pending, { ttlMs: 30 * 86_400_000 });
+    logAwadaSend("submission.registered", diagnostic);
+    stage = "ledger_lookup";
+    const record = await store.lookup(key);
+    stage = "ledger_validation";
+    if (!record) throw new Error("Awada submission ledger could not retain the request");
+    if (record.fingerprint !== pending.fingerprint)
+      throw new Error("Awada request ID already belongs to different content");
+    if (record.owner !== owner)
+      throw new Error("Awada request ID already belongs to another agent session");
+    const retainReceipt = async (receipt: OperationReceipt) => {
+      stage = "receipt_validation";
+      if (!receipt.eventId || !receipt.streamId)
+        throw new Error("Awada returned an invalid enqueue receipt");
+      stage = "operation_register";
+      await operationStore(credentials)!.registerIfAbsent(
+        hash(receipt.eventId),
+        { requestId, ...(owner ? { owner } : {}) },
+        { ttlMs: RETENTION_MS },
+      );
+      stage = "owner_claim";
+      if (owner) await claimAwadaOperation(credentials, receipt.eventId, owner);
+      return receipt;
+    };
+    if (record.receipt) {
+      receiptReceived = true;
+      logAwadaSend("submission.reused", diagnostic, record.receipt);
+      return await retainReceipt(record.receipt);
+    }
+    if (Date.now() - record.createdAt >= 7 * 86_400_000)
+      throw new Error(
+        "Awada uncertain request is outside the server idempotency window; reconcile manually",
+      );
+    logAwadaSend("submission.ready", diagnostic);
+    stage = "submit";
+    const receipt = await submit();
+    receiptReceived = true;
+    if (receipt.eventId && receipt.streamId)
+      logAwadaSend("submission.accepted", diagnostic, {
+        eventId: receipt.eventId,
+        operationId: receipt.operationId,
+        streamId: receipt.streamId,
+        durationMs: Math.round(performance.now() - started),
+      });
+    stage = "receipt_persist";
+    await store.register(key, { ...record, receipt }, { ttlMs: 30 * 86_400_000 });
+    logAwadaSend("submission.persisted", diagnostic, {
+      eventId: receipt.eventId,
+      streamId: receipt.streamId,
+    });
+    return await retainReceipt(receipt);
+  } catch (error) {
+    logAwadaSend("submission.failed", diagnostic, {
+      stage,
+      receiptReceived,
+      durationMs: Math.round(performance.now() - started),
+      error,
+    });
+    throw error;
   }
-  const store = runtime.state.openKeyedStore<Submission>({
-    namespace: awadaSubmissionNamespace(credentials),
-    maxEntries: 20_000,
-    overflowPolicy: "reject-new",
-  });
-  const key = hash(requestId);
-  const pending = {
-    fingerprint: hash(stringifyAwadaJson(body)),
-    requestId,
-    createdAt: Date.now(),
-    ...(owner ? { owner } : {}),
-  };
-  await store.registerIfAbsent(key, pending, { ttlMs: 30 * 86_400_000 });
-  const record = await store.lookup(key);
-  if (!record) throw new Error("Awada submission ledger could not retain the request");
-  if (record.fingerprint !== pending.fingerprint)
-    throw new Error("Awada request ID already belongs to different content");
-  if (record.owner !== owner)
-    throw new Error("Awada request ID already belongs to another agent session");
-  const retainReceipt = async (receipt: OperationReceipt) => {
-    if (!receipt.eventId || !receipt.streamId)
-      throw new Error("Awada returned an invalid enqueue receipt");
-    await operationStore(credentials)!.registerIfAbsent(
-      hash(receipt.eventId),
-      { requestId, ...(owner ? { owner } : {}) },
-      { ttlMs: RETENTION_MS },
-    );
-    if (owner) await claimAwadaOperation(credentials, receipt.eventId, owner);
-    return receipt;
-  };
-  if (record.receipt) return retainReceipt(record.receipt);
-  if (Date.now() - record.createdAt >= 7 * 86_400_000)
-    throw new Error(
-      "Awada uncertain request is outside the server idempotency window; reconcile manually",
-    );
-  const receipt = await submit();
-  await store.register(key, { ...record, receipt }, { ttlMs: 30 * 86_400_000 });
-  return retainReceipt(receipt);
 }

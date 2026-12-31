@@ -118,7 +118,7 @@ douyin-style-profiler build --dna-id {dna-id}                     # 视频 DNA�
 douyin-style-profiler build --dna-id {dna-id}-note --kind note     # 图文 DNA
 ```
 
-Agent 必须读取全部 report，按权重/focus 聚合：
+Agent 必须读取全部 report，按[内容证据与分维度聚合](../../content-calibrator/references/content-evidence-clustering.md)核对原稿、逐条标注与分布，再按权重/focus 聚合；主类别计数加未知数应等于总样本数，频次与效果分开判断：
 
 - 高频共性、高权重偏好、局部借鉴、孤例、例外分开写。
 - 标注样本覆盖度；单篇或少量样本不得称为稳定结论。

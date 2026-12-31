@@ -18,7 +18,7 @@ Structured calls: --request-file PATH or --request-stdin (action, params, option
 Task ownership: lease acquire|renew|wait|release [--lease-token TOKEN]
 Default profile: persistent default. This development package does not switch installed commands.`;
 
-export async function main(argv = process.argv.slice(2), compatibility = false): Promise<void> {
+export async function main(argv = process.argv.slice(2), compatibility = false, input: AsyncIterable<Buffer> = process.stdin): Promise<void> {
   let json = argv.includes("--json");
   let action = "";
   try {
@@ -75,7 +75,7 @@ export async function main(argv = process.argv.slice(2), compatibility = false):
       if ((source && fromStdin) || rest.length) throw new RuntimeError("INVALID_ARGUMENT", "Use exactly one structured input source without a command");
       const chunks: Buffer[] = [];
       let size = 0;
-      const stream = source ? createReadStream(source) : process.stdin;
+      const stream = source ? createReadStream(source) : input;
       for await (const chunk of stream) {
         const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
         size += bytes.length;

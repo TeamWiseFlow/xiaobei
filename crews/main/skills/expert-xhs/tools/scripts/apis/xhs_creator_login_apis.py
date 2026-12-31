@@ -1124,40 +1124,38 @@ class XHSCreatorLoginApi:
         qr = qrcode.QRCode(box_size=1, border=1)
         qr.add_data(url)
         qr.make(fit=True)
-        image_path = os.environ.get('XHS_CREATOR_QR_IMAGE')
-        if image_path:
-            image_path = os.path.expanduser(image_path)
-            os.makedirs(os.path.dirname(image_path), exist_ok=True)
-            image_qr = qrcode.QRCode(box_size=10, border=4)
-            image_qr.add_data(url)
-            image_qr.make(fit=True)
-            handle = tempfile.NamedTemporaryFile(
-                'wb', dir=os.path.dirname(image_path),
-                prefix='.xhs-creator-qr-', delete=False,
-            )
-            try:
-                os.chmod(handle.name, 0o600)
-                with handle:
-                    image_qr.make_image(fill_color='black', back_color='white').save(handle, format='PNG')
-                    handle.flush()
-                    os.fsync(handle.fileno())
-                os.replace(handle.name, image_path)
-            finally:
-                if os.path.exists(handle.name):
-                    os.unlink(handle.name)
-            print(f'Creator 二维码图片：{image_path}', flush=True)
         qr.print_ascii(invert=True)
 
     @staticmethod
-    def show_qrcode_image(url):
+    def show_qrcode_image(url, image_path=None):
+        """Save a sendable PNG independently of terminal/desktop availability."""
         import qrcode
 
-        qr = qrcode.QRCode(box_size=10, border=4)
+        image_path = os.path.abspath(os.path.expanduser(os.fspath(
+            image_path or os.environ.get('XHS_CREATOR_QR_IMAGE') or '/tmp/qr-xhs.png'
+        )))
+        os.makedirs(os.path.dirname(image_path), exist_ok=True)
+        qr = qrcode.QRCode(box_size=20, border=4)
         qr.add_data(url)
         qr.make(fit=True)
-        qr.make_image(fill_color='black', back_color='white').show()
+        handle = tempfile.NamedTemporaryFile(
+            'wb', dir=os.path.dirname(image_path),
+            prefix='.xhs-creator-qr-', delete=False,
+        )
+        try:
+            os.chmod(handle.name, 0o600)
+            with handle:
+                qr.make_image(fill_color='black', back_color='white').save(handle, format='PNG')
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(handle.name, image_path)
+        finally:
+            if os.path.exists(handle.name):
+                os.unlink(handle.name)
+        print(f'Creator 二维码图片：{image_path}', flush=True)
+        return image_path
 
-    def qrcode_login(self, show_in_terminal=True):
+    def qrcode_login(self, show_in_terminal=True, *, qr_image_path=None):
         qr_data = None
         cookies = None
         for attempt in range(1, LOGIN_SESSION_MAX_ATTEMPTS + 1):
@@ -1192,10 +1190,9 @@ class XHSCreatorLoginApi:
             logger.error(f'获取二维码失败: {message}')
             return None
         logger.info('请使用小红书APP扫描以下二维码:')
+        self.show_qrcode_image(qr_data['qr_url'], qr_image_path)
         if show_in_terminal:
             self.show_qrcode_terminal(qr_data['qr_url'])
-        else:
-            self.show_qrcode_image(qr_data['qr_url'])
 
         logger.info('[4/5] 等待扫码和手机确认...')
         last_status = None

@@ -101,6 +101,12 @@ def main():
     methods = {k: v for k, v in LIVE_METHODS.items() if bool(v.get("write")) != read}
     p = argparse.ArgumentParser(prog="douyin-hunter live" if read else "douyin-live")
     sub = p.add_subparsers(dest="command", required=True)
+    if read:
+        sub.add_parser("categories")
+        listing = sub.add_parser("list")
+        listing.add_argument("--category")
+        listing.add_argument("--limit", type=int, default=20)
+        listing.add_argument("--cursor", default="0")
     for command in (("room", "pk", "pk-rank", "listen", "products", "history", "media") if read else ()):
         s = sub.add_parser(command)
         s.add_argument("--room", required=True)
@@ -133,6 +139,9 @@ def main():
     if not read:
         s.add_argument("--confirm", action="store_true")
     a = p.parse_args(remaining)
+    if a.command in ("categories", "list"):
+        from douyin_utils import discovery
+        return discovery.categories() if a.command == "categories" else discovery.live_list(a.category, a.limit, a.cursor)
     if a.command == "call":
         return {
             "ok": True,

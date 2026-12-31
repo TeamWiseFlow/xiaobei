@@ -36,6 +36,7 @@ metadata:
 | [twitter-im](tools/twitter-im/SKILL.md) | X 首页会话与加密占位历史查询；不支持发送 |
 | [youtube-interact](tools/youtube-interact/SKILL.md) | YouTube 评论/回复、点赞、稍后观看和频道订阅 |
 | [youtube-live](tools/youtube-live/SKILL.md) | YouTube 直播文字聊天；公开观察使用 youtube-hunter live |
+| [reddit-interact](tools/reddit-interact/SKILL.md) | Reddit 实验性评论/回复、删本人评论、投票、收藏及取消；登录与读取走 reddit-hunter |
 | [tiktok-interact](tools/tiktok-interact/SKILL.md) | TikTok 已支持的作品、评论、关注和收藏夹操作 |
 | [tiktok-im](tools/tiktok-im/SKILL.md) | TikTok 已有会话文本私信、历史和监听 |
 | [tiktok-live](tools/tiktok-live/SKILL.md) | TikTok 直播文字与点赞 |
@@ -60,7 +61,7 @@ metadata:
 
 先按[互动能力表](references/interaction-capabilities.md)选择当前 crew 已配置的技能和工具；仓内有实现不代表本实例已部署入口。缺少入口时报告部署缺口，按用户安排交 IT Engineer 处理，不临时补装、拼内部脚本路径或改用浏览器补造能力。
 
-- **公开语境**：抖音 `douyin-hunter`、小红书 `xhs-hunter`、TikTok `tiktok-hunter`、快手 `kuaishou-hunter`、X `x-hunter`、微博 `weibo-hunter`、YouTube `youtube-hunter`、微信公众号 `wx-mp-hunter`，按各自已实现范围读取账号、作品、评论、提醒和媒体；不假定每个平台都有全部提醒。其他网页使用 `smart-search` / `browser-guide`，已有采集技能失败时不自动换浏览器绕行。
+- **公开语境**：抖音 `douyin-hunter`、小红书 `xhs-hunter`、TikTok `tiktok-hunter`、快手 `kuaishou-hunter`、X `x-hunter`、微博 `weibo-hunter`、YouTube `youtube-hunter`、Reddit 实验能力 `reddit-hunter`、微信公众号 `wx-mp-hunter`，按各自已实现范围读取账号、作品、评论、提醒和媒体；不假定每个平台都有全部提醒。Reddit 当前不提取正文，需用户提供或确认讨论原文。其他网页使用 `smart-search` / `browser-guide`，已有采集技能失败时不自动换浏览器绕行。
 - **直播语境**：使用 `douyin-hunter live` / `xhs-hunter live` / `tiktok-hunter live` / `kuaishou-hunter live` / `youtube-hunter live` 获取房间、近期消息或有界事件样本；读取与监听不授权发言、点赞或私信。公开直播调研交 `expert-osbi`。
 - **私信语境**：抖音使用 `douyin-im listen` 获取实时入站消息、`info` 核对已保存会话；`reply` 可定向回复指定入站消息，`status` 只查本地请求回执，不能补拉完整聊天史或查询送达。小红书使用 `xhs-im list/groups/history/unread/listen`；TikTok 使用 `tiktok-im list/history/listen`；X 的 `twitter-im` 仅给最近20个会话首页及加密占位历史，不能当作可读正文。快手、微博、YouTube 没有已接入的私信工具。
 

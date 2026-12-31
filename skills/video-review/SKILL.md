@@ -20,7 +20,7 @@ metadata:
 - ffprobe 全字段校验（codec / 分辨率 / fps / pix_fmt / 音频配置）
 - 5 位抽帧黑帧扫（0% / 25% / 50% / 75% / 100%）—— ≥2 黑帧判 critical
 - 100% 定位最后可解码帧，尾部先取2秒、再8秒窗口，仍无帧才从头解码（每次最多60秒）。缺帧或亮度分析失败写入 `coverage_missing[]`、`frame_coverage` 和 warning，不能以4帧无黑帧判 pass。
-- 音频电平分析（volumedetect）—— 静音 / 削波 / 无音轨
+- 音频电平分析（astats）—— 静音 / 采样峰值与编码余量 / 无音轨
 - 音视频流起止时间对比（默认容差 0.1 秒）；音轨提前结束或延迟开始会 fail，流时长不可得会 warn，不以容器总时长代替短音轨。
 - 时长 vs 目标（`--target-duration`，默认 ±5% 容差）
 - 分辨率 floor（9:16 竖屏最低 720x1280）+ 目标比对 + 段一致性
@@ -61,16 +61,20 @@ video-review <final.mp4> --output review.json
   "ffprobe": { "codec", "width", "height", "fps", "pix_fmt", "duration", "size_bytes", "audio": {...} },
   "frames": [ { "position_pct", "path", "mean_luma", "is_black", "status", "error", "requested_timestamp_seconds", "decoded_timestamp_seconds" } ],
   "coverage_missing": [ { "position_pct", "reason" } ],
-  "audio_level": { "mean_db", "max_db", "silent", "clipping", "absent" },
+  "audio_level": { "mean_db", "max_db", "silent", "clipping", "absent", "status", "headroom_insufficient", "headroom_low" },
   "checks": [
     { "name": "duration_match",   "status": "pass",    "detail": "actual 30.2s vs target 30s, gap 0.2s" },
     { "name": "resolution_floor", "status": "pass",    "detail": "720x1280" },
     { "name": "resolution_uniform", "status": "fail",  "detail": "成片 720x1280 vs 段01 1080x1920" }
   ],
   "critical": [ "resolution_uniform: ..." ],
-  "warnings": [ "audio_level mean_db=-42.1 close to silent threshold" ]
+  "warnings": [ "audio_headroom_low: ..." ]
 }
 ```
+
+`mean_db` 是整轨 RMS，`max_db` 是解码后采样峰值（dBFS），都不代表 LUFS 或真峰值（dBTP）。用未舍入的测量值判断：超过 −1.0 dBFS 为 `audio_headroom_insufficient`（fail）；高于 −1.3 且不超过 −1.0 dBFS 为余量偏小（warn）；达到 0 dBFS 为 `audio_clipping_risk`（fail），须试听确认失真。不能仅凭峰值断言已经削波。测量失败为 fail，不放行未知结果。
+
+制作时优先沿用工具预设：`video-edit audio-mix` 编码后目标约 −1.5 dBFS，`video-producer normalize` 默认真峰上限 −2.0 dBTP。不要主动推到验收边界；调整后重新测量最终编码文件，不只测编码前素材。需要 LUFS/真峰值时使用 `video-edit audio-report`。
 
 ## 抽帧产物
 

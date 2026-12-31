@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import requests
-from xhs_utils.relay_transport import post as relay_post, RelayBudgetError
+from xhs_utils.relay_transport import post as relay_post, RelayBudgetError, RelayLoopError
 
 
 RELAY_BASE_URL = os.environ.get('RELAY_BASE_URL', 'https://relay.openclaw-for-business.com').rstrip('/')
@@ -62,6 +62,8 @@ def compute(profile: str, operation: str, inputs: dict[str, Any]) -> dict[str, A
         if response.status_code == 429:
             raise XhsRelayError('RELAY_RATE_LIMITED: Relay 仍繁忙，请按等待提示继续原步骤')
         envelope = response.json()
+    except RelayLoopError as exc:
+        raise XhsRelayError(f'RELAY_LOOP_COOLDOWN: 本人信息查询连续重复，请停止自动轮询，{exc.retry_after_seconds} 秒后再试') from exc
     except RelayBudgetError as exc:
         raise XhsRelayError('RELAY_RATE_LIMITED: 共享调用预算繁忙，请按等待提示继续原步骤') from exc
     except (requests.RequestException, ValueError) as exc:

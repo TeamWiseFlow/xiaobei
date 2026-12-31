@@ -8,9 +8,14 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.parse import urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[6] / "browser/bridge"))
+from xiaobei_browser import BrowserError, run_cli
+from private_state import validate_private_file
 
 SESSION = "wechat-channel"
 HOME_URL = "https://channels.weixin.qq.com/platform/home"
@@ -55,9 +60,11 @@ PAGE_PROBE = r"""(() => {
 
 
 class LoginError(RuntimeError):
-    def __init__(self, code, message, exit_code=1, **details):
+    def __init__(self, code, message, exit_code=1, *, browser_code=None, browser_message="", **details):
         super().__init__(message)
         self.code, self.exit_code, self.details = code, exit_code, details
+        # Internal classification only: raw browser errors can contain page data.
+        self.browser_code, self.browser_message = browser_code, browser_message
 
 
 def backend_url(url):
@@ -86,9 +93,13 @@ def verify_qr(path, probe):
         return False
     try:
         import cv2
+        import numpy as np
     except ImportError as exc:
         raise LoginError("QR_DECODER_MISSING", "缺少仓根 requirements.txt 中的 OpenCV 依赖") from exc
-    image = cv2.imread(str(path))
+    try:
+        image = cv2.imdecode(np.frombuffer(Path(path).read_bytes(), dtype=np.uint8), cv2.IMREAD_COLOR)
+    except (OSError, cv2.error):
+        return False
     viewport = probe.get("viewport", {})
     width, height = viewport.get("width", 0), viewport.get("height", 0)
     if image is None or width <= 0 or height <= 0:
@@ -120,35 +131,88 @@ class Browser:
         self.owned = False
         self.tab_id = None
 
-    def command(self, *args):
-        command = [os.environ.get("CAMOUFOX_CLI", "camoufox-cli"), "--session", SESSION, "--persistent", "--json"]
+    def command(self, *args, timeout=75):
+        command = ["--session", SESSION, "--persistent", "--json"]
         if self.token:
             command += ["--lease-token", self.token]
-        result = subprocess.run(command + list(args), text=True, capture_output=True, timeout=35)
+        try:
+            result = run_cli(command + list(args), timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise LoginError("BROWSER_OUTCOME_UNKNOWN", "浏览器命令结果未确认；保留会话，先核查结果，不自动重放",
+                             browser_code="OUTCOME_UNKNOWN") from exc
+        except BrowserError as exc:
+            raise LoginError("BROWSER_COMMAND_FAILED", "受管浏览器入口不可用，请用统一安装器修复", browser_code=exc.code) from exc
         try:
             envelope = json.loads(result.stdout)
-        except ValueError as exc:
+            if not isinstance(envelope, dict):
+                raise ValueError("Expected a response object")
+        except (ValueError, TypeError) as exc:
             raise LoginError("BROWSER_RESPONSE_INVALID", "受管浏览器未返回有效 JSON") from exc
         if result.returncode or envelope.get("success") is False or envelope.get("ok") is False:
             # Do not echo IPC authorization or raw page/token data in errors.
+            error = envelope.get("error") or {}
+            code = error.get("code") if isinstance(error, dict) else None
+            message = error.get("message", "") if isinstance(error, dict) else str(error)
             raise LoginError("SESSION_BUSY" if result.returncode == 4 else "BROWSER_COMMAND_FAILED",
-                             "受管浏览器命令失败；保留原会话，检查是否被其他任务占用", 3 if result.returncode == 4 else 1)
+                             "受管浏览器命令失败；保留原会话，检查是否被其他任务占用", 3 if result.returncode == 4 else 1,
+                             browser_code=code, browser_message=message)
         data = envelope.get("data", envelope)
         return data.get("result", data) if isinstance(data, dict) else data
 
-    def probe(self):
-        probe = self.command("eval", PAGE_PROBE)
+    def probe(self, *, timeout=75):
+        probe = self.command("eval", PAGE_PROBE, timeout=timeout)
         if not isinstance(probe, dict):
             raise LoginError("PAGE_PROBE_INVALID", "登录页面检查结果无效")
         return probe
 
+    def probe_tolerant(self, deadline):
+        """Retry only read-only probes whose execution context was navigated away."""
+        transient = ("Execution context was destroyed", "Cannot find context with specified id",
+                     "can't access dead object")
+        while time.monotonic() < deadline:
+            try:
+                return self.probe(timeout=max(0.1, min(75, deadline - time.monotonic())))
+            except LoginError as exc:
+                if (exc.browser_code != "ACTION_FAILED"
+                        or not any(text in exc.browser_message for text in transient)):
+                    raise
+                time.sleep(min(0.5, max(0, deadline - time.monotonic())))
+        return {}
+
+    def open_home(self, *, timeout=120):
+        """Wait for a known pre-dispatch startup timeout; never replay an uncertain open."""
+        deadline = time.monotonic() + timeout
+        try:
+            return self.command("open", HOME_URL, timeout=timeout)
+        except LoginError as exc:
+            if not (exc.browser_code == "START_TIMEOUT"
+                    or (exc.browser_code == "DAEMON_UNAVAILABLE" and exc.browser_message == "Session is starting")):
+                raise
+        generation = None
+        delay = 0.25
+        while time.monotonic() < deadline:
+            status = self.command("status", timeout=max(0.1, min(10, deadline - time.monotonic())))
+            current = status.get("generation")
+            if generation and current and generation != current:
+                raise LoginError("LOGIN_SESSION_LOST", "浏览器启动期间会话已更换，请核查后重新登录", 2)
+            generation = generation or current
+            if status.get("running") and status.get("state") == "ready":
+                return self.command("open", HOME_URL, timeout=max(0.1, deadline - time.monotonic()))
+            if status.get("state") not in ("starting", "unreachable"):
+                raise LoginError("BROWSER_START_FAILED", "原浏览器未就绪；保留会话，不另起浏览器", 2)
+            time.sleep(min(delay, max(0, deadline - time.monotonic())))
+            delay = min(2, delay * 2)
+        raise LoginError("BROWSER_START_TIMEOUT", "浏览器仍在启动，请稍后核查原会话，不反复启动", 2)
+
     def acquire(self, *, confirm=False, refresh=False):
         status = self.command("status")
         pending = None
-        if STATE_FILE.exists():
-            if STATE_FILE.is_symlink() or STATE_FILE.stat().st_mode & 0o077:
-                raise LoginError("LOGIN_STATE_INVALID", "登录续接文件权限异常，保留会话交 IT 核查")
-            pending = json.loads(STATE_FILE.read_text("utf-8"))
+        if STATE_FILE.exists() or STATE_FILE.is_symlink():
+            try:
+                validate_private_file(STATE_FILE)
+                pending = json.loads(STATE_FILE.read_text("utf-8"))
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                raise LoginError("LOGIN_STATE_INVALID", "登录续接文件权限或内容异常，保留会话交 IT 核查") from exc
             if not isinstance(pending, dict) or pending.get("session") != SESSION or not pending.get("leaseToken"):
                 raise LoginError("LOGIN_STATE_INVALID", "登录续接文件无效，保留会话交 IT 核查")
             if not status.get("running") or status.get("generation") != pending.get("generation"):
@@ -173,12 +237,12 @@ class Browser:
                 self.waiting = True
                 raise LoginError("LOGIN_PENDING", "已有二维码等待扫码，请先执行 login-confirm；不自动刷新原二维码", 2)
             if refresh:
-                self.command("open", HOME_URL)
+                self.open_home()
         else:
-            if not status.get("running"):
+            if not status.get("running") or status.get("state") == "starting":
                 if confirm:
                     raise LoginError("LOGIN_SESSION_LOST", "扫码会话未运行，请先执行 login", 2)
-                self.command("open", HOME_URL)
+                self.open_home()
                 status = self.command("status")
                 opened = True
             else:
@@ -187,7 +251,7 @@ class Browser:
             self.token = self.command("lease", "acquire")["leaseToken"]
             self.owned = True
             if not confirm and not opened:
-                self.command("open", HOME_URL)
+                self.open_home()
             tabs = self.command("tabs")["tabs"]
             self.tab_id = next((t.get("tabId") for t in tabs if t.get("active")), None)
             if not self.tab_id:
@@ -198,6 +262,7 @@ class Browser:
         fd, temporary = tempfile.mkstemp(dir=STATE_FILE.parent, prefix=".wechat-channel-")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                validate_private_file(Path(temporary))
                 json.dump({"session": SESSION, "generation": self.generation, "leaseToken": self.token, "tabId": self.tab_id}, handle)
             os.replace(temporary, STATE_FILE)
         finally:
@@ -216,7 +281,7 @@ class Browser:
             STATE_FILE.unlink(missing_ok=True)
 
 
-def login(*, reset=False, refresh=False, qr_dir=None, timeout=15):
+def login(*, reset=False, refresh=False, qr_dir=None, timeout=30):
     browser = Browser()
     try:
         # Reset remains explicit; never delete a profile while another task owns it.
@@ -239,7 +304,7 @@ def login(*, reset=False, refresh=False, qr_dir=None, timeout=15):
         deadline = time.monotonic() + timeout
         last = {}
         while time.monotonic() < deadline:
-            last = browser.probe()
+            last = browser.probe_tolerant(deadline)
             if backend_ready(last):
                 path.unlink(missing_ok=True)
                 browser.finish(close=True)
@@ -247,7 +312,7 @@ def login(*, reset=False, refresh=False, qr_dir=None, timeout=15):
             if last.get("regions"):
                 browser.command("screenshot", str(path))
                 # A visible error wins over even a still-decodable stale image.
-                after = browser.probe()
+                after = browser.probe_tolerant(deadline)
                 if (after.get("url") == last.get("url") and after.get("regions") == last.get("regions")
                         and not last.get("errors") and not after.get("errors") and verify_qr(path, last)):
                     browser.wait()
@@ -267,7 +332,7 @@ def login_confirm(*, keep_open=False, timeout=30):
         browser.acquire(confirm=True)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            probe = browser.probe()
+            probe = browser.probe_tolerant(deadline)
             if backend_ready(probe):
                 browser.finish(close=not keep_open)
                 return {"ok": True, "state": "logged_in", "message": "已核验视频号后台内容，登录态就位"}

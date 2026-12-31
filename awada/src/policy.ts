@@ -12,20 +12,24 @@ import type { ResolvedAwadaAccount } from "./types.js";
 import { isAwadaLocalCommand } from "./commands.js";
 
 export function normalizeAwadaPeer(raw: string): string {
-  return raw
-    .trim()
-    .replace(/[\x00-\x1f\x7f]/g, "");
+  return raw.trim().replace(/[\x00-\x1f\x7f]/g, "");
+}
+type ConversationTarget = Pick<InboundEvent["meta"], "lane" | "channel_id" | "user_id_external">;
+
+function isGroupTarget(target: ConversationTarget): boolean {
+  return Boolean(target.channel_id && target.channel_id !== "0");
 }
 export function isAwadaGroup(event: InboundEvent): boolean {
-  return Boolean(event.meta.channel_id && event.meta.channel_id !== "0");
+  return isGroupTarget(event.meta);
+}
+export function awadaConversationPeer(target: ConversationTarget, serviceAccountId: string) {
+  const kind = isGroupTarget(target) ? "group" : "direct";
+  const id = kind === "group" ? target.channel_id : target.user_id_external;
+  return { kind, id: JSON.stringify([target.lane, serviceAccountId, kind, id]) } as const;
 }
 export function awadaConversationKey(event: InboundEvent): string {
-  return JSON.stringify([
-    event.meta.lane,
-    event.meta.provider_account_id ?? event.meta.tenant_id,
-    isAwadaGroup(event) ? "group" : "direct",
-    isAwadaGroup(event) ? event.meta.channel_id : event.meta.user_id_external,
-  ]);
+  return awadaConversationPeer(event.meta, event.meta.provider_account_id ?? event.meta.tenant_id)
+    .id;
 }
 
 export function resolveAwadaGroupPolicy(cfg: ClawdbotConfig, account: ResolvedAwadaAccount) {

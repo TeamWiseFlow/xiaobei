@@ -3,6 +3,7 @@
 import type { ElementHandle, Locator } from "playwright-core";
 import { BrowserManager } from "../driver/browser.js";
 import { okResponse, errorResponse, type Response } from "../compat/protocol.js";
+import { captureStableSnapshot } from "./snapshot.js";
 
 type Handler = (manager: BrowserManager, cmdId: string, params: Record<string, unknown>) => Promise<Response>;
 
@@ -72,7 +73,7 @@ const cmdSnapshot: Handler = async (manager, cmdId, params) => {
   const selector = params.selector as string | undefined;
 
   const target = selector ? page.locator(selector) : page.locator("body");
-  const annotated = await manager.refs.capture(page, target, interactive);
+  const annotated = await captureStableSnapshot(() => manager.refs.capture(page, target, interactive));
   return okResponse(cmdId, { snapshot: annotated, snapshotId: manager.refs.snapshotId, tabId: manager.tabId(page) });
 };
 

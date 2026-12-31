@@ -15,6 +15,41 @@ class BrowserError(RuntimeError):
         self.code = code
 
 
+def _node(root: Path, explicit: str | None = None) -> str:
+    configured = explicit or os.environ.get("XIAOBEI_BROWSER_NODE")
+    if configured:
+        return configured
+    # Match the product launchers without relying on a service's inherited PATH.
+    for relative in ("tools/node/node.exe", "tools/node/bin/node"):
+        candidate = root.parent / relative
+        if candidate.is_file():
+            return str(candidate)
+    executable = shutil.which("node")
+    if not executable:
+        raise BrowserError("NODE_MISSING", "Node executable was not found")
+    return executable
+
+
+def run_cli(
+    args: Sequence[str], *, timeout: float = 75, check: bool = False,
+    node: str | None = None, runtime_root: str | Path | None = None,
+) -> subprocess.CompletedProcess:
+    """Run the existing CLI grammar through UTF-8 JSON stdin, with a v1 result.
+
+    Arguments, including launch flags and JavaScript, never pass through a .cmd
+    launcher or a shell. Parsing stays in the product's single Node CLI parser.
+    """
+    root = Path(runtime_root) if runtime_root else Path(__file__).resolve().parents[1]
+    entry = root / "scripts" / "python-cli.mjs"
+    if not entry.is_file() or not (root / "dist" / "cli.js").is_file():
+        raise BrowserError("RUNTIME_MISSING", "Browser CLI is not built or distributed")
+    return subprocess.run(
+        [_node(root, node), str(entry)], input=json.dumps(list(args), ensure_ascii=False),
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=timeout, check=check, shell=False,
+    )
+
+
 def request(
     action: str,
     params: Mapping[str, Any] | None = None,
@@ -34,10 +69,8 @@ def request(
     home selects test state; omitting it preserves the runtime's usual state home.
     launch_args accepts explicit launch flags, e.g. ("--headed", "--persistent").
     """
-    executable = node or os.environ.get("XIAOBEI_BROWSER_NODE") or shutil.which("node")
-    if not executable:
-        raise BrowserError("NODE_MISSING", "Node executable was not found")
     root = Path(runtime_root) if runtime_root else Path(__file__).resolve().parents[1]
+    executable = _node(root, node)
     entry = root / "dist" / "cli.js"
     if not entry.is_file():
         raise BrowserError("RUNTIME_MISSING", "Browser CLI is not built or distributed")
@@ -54,7 +87,7 @@ def request(
         env["CAMOUFOX_CLI_CONFIG"] = str(Path(home) / "config.json")
     try:
         completed = subprocess.run(argv, input=json.dumps(body, ensure_ascii=False),
-                                   capture_output=True, text=True, encoding="utf-8",
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace",
                                    env=env, timeout=timeout, shell=False)
     except subprocess.TimeoutExpired as exc:
         raise BrowserError("OUTCOME_UNKNOWN", "CLI timed out; query status/result before taking further action") from exc

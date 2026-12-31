@@ -1,5 +1,7 @@
 # Reddit
 
+当前 crew 已配置 `reddit-hunter` 时先读取并使用它；实验能力默认先登录，尚不提取帖子或评论正文。失败或缺字段不自动改走浏览器。未配置该技能时才使用以下浏览器规则，仍复用 `default`。
+
 > 参数参考 [OpenCLI](https://github.com/jackwener/OpenCLI/blob/b06ab7780e73d3021e12e0f170086c2d55675776/clis/reddit/search.js)。固定 session/profile `default`，带 --persistent。
 
 ## 搜索

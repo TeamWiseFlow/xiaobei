@@ -183,7 +183,7 @@ def metrics_session():
 
 
 def track(*args):
-    result = subprocess.run(['published-track', *map(str, args)], capture_output=True, text=True, timeout=30)
+    result = subprocess.run(['published-track', *map(str, args)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     if result.returncode:
         raise CreatorError('PUBLISHED_TRACK_FAILED')
     return json.loads(result.stdout)
@@ -341,7 +341,7 @@ def public_metrics(client, identifiers):
     try:
         result = subprocess.run(['node', '--experimental-strip-types',
                                  str(Path(__file__).with_name('fetch-retro-data.ts'))],
-                                input=json.dumps(payload), capture_output=True, text=True,
+                                input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", errors="replace",
                                 timeout=70 * len(payload['identifiers']) + 10)
         data = json.loads(result.stdout)
         if result.returncode or data.get('ok') is not True or not isinstance(data.get('results'), dict):

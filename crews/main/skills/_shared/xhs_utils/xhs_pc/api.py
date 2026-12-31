@@ -18,6 +18,7 @@ from xhs_utils.xhs_pc.params import (
     splice_str,
 )
 from xhs_utils.http_util import REQUEST_TIMEOUT
+from xhs_utils.relay_transport import xhs_actor
 from xhs_utils.relay import compute
 
 """
@@ -84,6 +85,7 @@ class XHS_Apis():
         if not uid:
             raise RuntimeError('bootstrap: user/me 未返回 user_id')
         self.auth.set_user_id(uid)
+        self.auth.bootstrap_nickname = (res.get('data') or {}).get('nickname')
         return self
 
     def _proxies(self, proxies: dict = None):
@@ -106,56 +108,8 @@ class XHS_Apis():
         tier: None → 按 resolve_mns_tier(api) 自动选档（爬虫内容接口=mns0301，与真机稳态一致、服务端接受）；
               个别接口如需强制档位可显式传 '0201'/'0101'。
         """
-        self.auth.validate(require_user_id=False)
-        route_policy = compute('pc', 'route-policy', {'api': api})
-        if route_policy.get('xy') and not self.auth.user_id:
-            self.bootstrap()
-        from xhs_utils.xhs_pc.state import REFERENCE_PROFILE
-        capabilities = REFERENCE_PROFILE.get('capabilities', [])
-        atomic = 'sign-request' in capabilities and not self.auth.profile.rap_fingerprint_hex
-        bundled = (atomic or 'bundle-sign' in capabilities) and not self.auth.profile.rap_fingerprint_hex
-        if atomic:
-            import time
-            context_inputs = self.auth.profile.sign_context_inputs(api, tier=tier, timestamp_ms=int(time.time()*1000))
-            sign_context = {'now': context_inputs['timestamp_ms']}
-        else:
-            sign_context = self.auth.next_sign_context(api, tier=tier)
-        computed = None
-        if bundled:
-            wire_body = data if isinstance(data, str) else '' if data is None else json.dumps(data, ensure_ascii=False, separators=(',', ':'))
-            inputs = {'api': api, 'data': data, 'wire_body': wire_body, 'cookie': self.auth.sign_cookie,
-                      'dsl_pair': self.auth.dsl_pair}
-            if atomic:
-                inputs['context'] = context_inputs
-            else:
-                inputs.update(tier=sign_context['tier'], sign_context=sign_context)
-            if self.auth.user_id: inputs['user_id'] = self.auth.user_id
-            if self.auth.profile.fixed_b1: inputs['b1'] = self.auth.profile.fixed_b1
-            else: inputs['b1_options'] = self.auth.profile.b1_state.to_b1_options(sign_context['now'])
-            computed = compute('pc', 'sign-request' if atomic else 'bundle-sign', inputs)
-            if atomic:
-                sign_context = computed.get('context')
-                if not isinstance(sign_context, dict) or not all(sign_context.get(k) for k in ('tier', 'now', 'userAgent', 'xB3TraceId', 'xXrayTraceId')):
-                    raise RuntimeError('OFB Relay 未返回 PC 签名上下文')
-                if 'b1' not in computed or not all(computed.get(k) for k in ('xs', 'xt')):
-                    raise RuntimeError('OFB Relay 未返回 PC 签名结果')
-                self.auth.profile.session.next_seq()
-                self.auth._sync_storage_from_profile()
-            b1 = computed['b1']
-        else:
-            b1 = self.auth.current_b1(sign_context['now'])
-        headers, cookies, body = generate_request_params(
-            self.auth.cookies, api, data, method,
-            user_id=self.auth.user_id,
-            b1=b1,
-            dsl_pair=self.auth.dsl_pair,
-            doc_cookie=self.auth.sign_cookie,
-            with_xy_direction=bool(route_policy.get('xy')),
-            tier=sign_context['tier'],
-            sign_context=sign_context,
-            include_client_hints=False,
-            computed=computed,
-        )
+        headers, cookies, body, sign_context, route_policy, computed = self.signed_params(
+            api, data, method, tier=tier)
         headers.pop("x-mns", None)
         # Chrome's message-page bootstrap marks these cacheable GET/empty-POST
         # endpoints explicitly.  They are conditional: ordinary feed and
@@ -187,6 +141,71 @@ class XHS_Apis():
         # Keep wire identity tied to the release selected by the compute service.
         headers['user-agent'] = sign_context.get('userAgent', PC_CURRENT_BROWSER_UA)
         return headers, wire_cookies, body
+
+    @xhs_actor
+    def signed_params(self, api, data, method, *, tier=None, include_trace_headers=True):
+        """Sign once before applying the caller's origin-specific wire policy."""
+        self.auth.validate(require_user_id=False)
+        from xhs_utils.xhs_pc.state import REFERENCE_PROFILE
+        capabilities = REFERENCE_PROFILE.get('capabilities', [])
+        atomic = 'sign-request' in capabilities and not self.auth.profile.rap_fingerprint_hex
+        bundled = (atomic or 'bundle-sign' in capabilities) and not self.auth.profile.rap_fingerprint_hex
+        # Atomic signing already returns the route. Only preflight if we may
+        # need to bootstrap the caller before signing an XY route.
+        route_policy = None
+        if not atomic or not self.auth.user_id:
+            route_policy = compute('pc', 'route-policy', {'api': api})
+            if route_policy.get('xy') and not self.auth.user_id:
+                self.bootstrap()
+        if atomic:
+            import time
+            context_inputs = self.auth.profile.sign_context_inputs(api, tier=tier, timestamp_ms=int(time.time()*1000))
+            sign_context = {'now': context_inputs['timestamp_ms']}
+        else:
+            sign_context = self.auth.next_sign_context(api, tier=tier)
+        dsl_pair = self.auth.dsl_pair
+        computed = None
+        if bundled:
+            wire_body = data if isinstance(data, str) else '' if data is None else json.dumps(data, ensure_ascii=False, separators=(',', ':'))
+            inputs = {'api': api, 'data': data, 'wire_body': wire_body, 'cookie': self.auth.sign_cookie,
+                      'dsl_pair': dsl_pair}
+            if atomic:
+                inputs['context'] = context_inputs
+            else:
+                inputs.update(tier=sign_context['tier'], sign_context=sign_context)
+            if self.auth.user_id: inputs['user_id'] = self.auth.user_id
+            if self.auth.profile.fixed_b1: inputs['b1'] = self.auth.profile.fixed_b1
+            else: inputs['b1_options'] = self.auth.profile.b1_state.to_b1_options(sign_context['now'])
+            computed = compute('pc', 'sign-request' if atomic else 'bundle-sign', inputs)
+            if atomic:
+                if route_policy is None:
+                    route_policy = computed.get('route')
+                    if not isinstance(route_policy, dict) or any(type(route_policy.get(k)) is not bool for k in ('xy', 'rap')):
+                        raise RuntimeError('OFB Relay 未返回 PC 路由信息')
+                sign_context = computed.get('context')
+                if not isinstance(sign_context, dict) or not all(sign_context.get(k) for k in ('tier', 'now', 'userAgent', 'xB3TraceId', 'xXrayTraceId')):
+                    raise RuntimeError('OFB Relay 未返回 PC 签名上下文')
+                if 'b1' not in computed or not all(computed.get(k) for k in ('xs', 'xt')):
+                    raise RuntimeError('OFB Relay 未返回 PC 签名结果')
+                self.auth.profile.session.next_seq()
+                self.auth._sync_storage_from_profile()
+            b1 = computed['b1']
+        else:
+            b1 = self.auth.current_b1(sign_context['now'])
+        headers, cookies, body = generate_request_params(
+            self.auth.cookies, api, data, method,
+            user_id=self.auth.user_id,
+            b1=b1,
+            dsl_pair=dsl_pair,
+            doc_cookie=self.auth.sign_cookie,
+            with_xy_direction=bool(route_policy.get('xy')),
+            tier=sign_context['tier'],
+            sign_context=sign_context,
+            include_client_hints=False,
+            include_trace_headers=include_trace_headers,
+            computed=computed,
+        )
+        return headers, cookies, body, sign_context, route_policy, computed
 
     def get_homefeed_all_channel(self, proxies: dict = None):
         """

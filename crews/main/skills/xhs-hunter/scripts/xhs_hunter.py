@@ -114,7 +114,7 @@ def _process_identity(pid) -> str | None:
             fields = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()
             return None if fields[0] in {'Z', 'X'} else f'linux:{fields[19]}'
         result = subprocess.run(['ps', '-p', str(pid), '-o', 'stat=', '-o', 'lstart='],
-                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=2)
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=2)
         fields = result.stdout.strip().split(maxsplit=1)
         return fields[1] if result.returncode == 0 and len(fields) == 2 and not fields[0].startswith(('Z', 'X')) else None
     except (OSError, ValueError, TypeError, IndexError, subprocess.TimeoutExpired):
@@ -388,18 +388,11 @@ def check_login() -> int:
     with session_lock():
         auth = load_auth()
         try:
-            from xhs_utils.xhs_pc.api import XHS_Apis
-
-            success, message, response = XHS_Apis(auth).get_user_me()
-            if success:
-                save_auth(auth)
+            # load_auth -> from_cookie already performed an online user/me.
+            save_auth(auth)
         finally:
             auth.close()
-    if not success:
-        emit({'ok': False, 'error': 'PC_REJECTED', 'message': message})
-        return 1
-    data = response.get('data') if isinstance(response, dict) else {}
-    emit({'ok': True, 'user_id': auth.user_id, 'nickname': (data or {}).get('nickname'),
+    emit({'ok': True, 'user_id': auth.user_id, 'nickname': getattr(auth, 'bootstrap_nickname', None),
           'session_path': str(SESSION_FILE)})
     return 0
 

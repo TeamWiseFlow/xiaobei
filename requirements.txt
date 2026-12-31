@@ -12,7 +12,6 @@ Pillow            # wxwork-moments / expert-xhs 媒体处理 / pitch-deck / proc
 python-pptx>=1,<2  # pitch-deck；浏览器渲染统一使用 Node Playwright，不安装 Python Playwright
 websockets        # wechat-channels-publish 视频上传
 httpx             # wx-mp-hunter fetch（MicroMessenger UA 直访）
-zstandard         # wx-mp-hunter posts-list（49 号消息 Zstd 解压）
 curl_cffi>=0.16.2,<0.17  # 小红书与抖音 HTTP 传输
 loguru            # expert-xhs Creator API / 登录日志
 python-dotenv     # expert-xhs Creator 初始化工具
@@ -22,4 +21,4 @@ opencv-python-headless>=4.10,<5  # expert-xhs Creator 媒体上传与视频封�
 openpyxl>=3.1,<4  # xhs-hunter 批量笔记导出 Excel
 aiohttp>=3.10,<4  # expert-xhs 直播与私信 WebSocket
 protobuf>=6.31.1,<7  # expert-douyin 私信及直播消息解码
-websocket-client>=1.8,<2  # expert-douyin 本地 WebSocket 收发
+websocket-client>=1.8,<2  # expert-douyin WebSocket 收发

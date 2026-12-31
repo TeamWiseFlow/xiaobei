@@ -19,7 +19,7 @@ AGENT_PLAN_BASE = "https://token-plan.cn-beijing.maas.aliyuncs.com/api/v1"
 GEN_PATH = "/services/aigc/multimodal-generation/generation"
 
 # 业务空间模型候选链（主力 → fallback，用户 --model 显式指定时关闭 fallback）
-WS_MODEL_CHAIN = ["qwen-image-3.0-pro", "qwen-image-3.0", "qwen-image-2.0-pro-2026-06-22"]
+WS_MODEL_CHAIN = ["qwen-image-3.0-pro", "qwen-image-3.0", "qwen-image-2.1-pro", "qwen-image-2.1-turbo"]
 # Agent Plan 默认 Qwen Image 3.0 Pro，模型不可用时回退万相
 PLAN_MODEL_CHAIN = ["qwen-image-3.0-pro", "wan2.7-image-pro", "wan2.7-image"]
 

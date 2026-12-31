@@ -64,8 +64,8 @@ wx_mp/dna/{dna-id}/
 | 来源 | 处理 |
 | --- | --- |
 | `mp.weixin.qq.com` 文章链接 | 调 `wx-mp-hunter fetch <url> --download-cover` 获取正文和封面图；封面下载失败时请用户手动提供 |
-| 公众号名称 | 调 `wx-mp-hunter posts-list` 获取可访问列表，再逐篇 `fetch --download-cover`；抓不到时请用户提供链接 |
-| 专题页 / 合集页 | 调 `wx-mp-hunter homepage` 获取链接后逐篇 `fetch --download-cover` |
+| 仅有公众号名称 | 请用户补充文章、主页或合集链接，不按账号名搜索或取发布列表 |
+| 用户提供的主页 / 专题页 / 合集链接 | 调 `wx-mp-hunter homepage <url>` 获取目录内文章链接，再按需读取文章与封面 |
 | 本地 `.md` / `.txt` | 直接作为 profiler 输入 |
 | `.docx` / 粘贴文本 | Agent 先提取或保存为 `.md` / `.txt`，再进入 profiler |
 
@@ -110,7 +110,7 @@ Agent 生成 scaffold 后必须回读原文，补齐 17 维单篇结论、原文
 wechat-style-profiler build --dna-id {dna-id}
 ```
 
-Agent 聚合时必须读取全部 report，结合权重、focus、高频共性、高权重偏好、孤例和例外，修订：
+Agent 聚合时必须读取全部 report，按[内容证据与分维度聚合](../../content-calibrator/references/content-evidence-clustering.md)核对原稿、逐条标注与分布；主类别计数加未知数应等于总样本数，频次与效果分开判断。再结合权重、focus、高频共性、高权重偏好、孤例和例外，修订：
 
 ```text
 wx_mp/dna/{dna-id}/{dna-id}.dna.md

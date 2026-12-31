@@ -9,11 +9,10 @@ import { access, mkdir, open, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 
 const DEFAULT_OUTPUT = "wenyan-theme-sources.json";
-const DEFAULT_ACCOUNT_COUNT = 10;
-const DEFAULT_SCAN_BATCH = 20;
-const DEFAULT_MAX_SCAN = 100;
+const DEFAULT_COUNT = 10;
 
 function printJson(data) {
   process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
@@ -25,20 +24,14 @@ function fail(message, code = 1) {
 }
 
 function usage() {
-  process.stdout.write(
-    [
-      "Usage:",
-      "  node ./skills/generate-wenyan-theme/scripts/collect-theme-sources.js --url <mp.weixin.qq.com URL> [--output file]",
-      "  node ./skills/generate-wenyan-theme/scripts/collect-theme-sources.js --account <公众号名> [--keywords k1,k2] [--count 10] [--output file]",
-      "",
-      "Options:",
-      "  --scan-batch N   每批扫描文章数，默认 20",
-      "  --max-scan N     关键词筛选最多扫描文章数，默认 100",
-      "",
-      "Output:",
-      "  --output 工作区内相对 .json 路径（可含子目录，如 wx_mp/wenyan-theme/sources.json）；禁止绝对路径 / .. 上跳。",
-    ].join("\n") + "\n"
-  );
+  process.stdout.write([
+    "Usage:",
+    "  generate-wenyan-theme --url <微信文章或主页/合集链接> [--count 10] [--output file]",
+    "",
+    "--count 限制主页/合集的文章样本数，按页面顺序采样；文章链接只获取一篇。",
+    "--output 使用工作区内相对 .json 路径，如 wx_mp/wenyan-theme/sources.json。",
+    "仅有公众号名称时请用户补充文章、主页或合集链接。",
+  ].join("\n") + "\n");
 }
 
 function findExecutableOnPathSync(name) {
@@ -55,28 +48,6 @@ function findExecutableOnPathSync(name) {
     }
   }
   return null;
-}
-
-function readFlag(args, flag) {
-  const idx = args.indexOf(flag);
-  if (idx < 0 || idx + 1 >= args.length) return null;
-  const value = args[idx + 1];
-  return value && !value.startsWith("--") ? value : null;
-}
-
-function readNumberFlag(args, flag, fallback) {
-  const raw = readFlag(args, flag);
-  if (!raw) return fallback;
-  const value = Number(raw);
-  return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
-}
-
-function parseKeywords(raw) {
-  if (!raw) return [];
-  return raw
-    .split(/[,，\n]/g)
-    .map((item) => item.trim())
-    .filter(Boolean);
 }
 
 // wx-mp-hunter wrapper resolution (D21 convention):
@@ -117,12 +88,19 @@ async function resolveWxHunterPath() {
   return null;
 }
 
-function isWechatArticleUrl(value) {
+function wechatUrl(value) {
   try {
     const url = new URL(value);
-    return url.protocol === "https:" && url.hostname === "mp.weixin.qq.com";
+    if (!["http:", "https:"].includes(url.protocol) || url.hostname !== "mp.weixin.qq.com"
+        || url.username || url.password || url.port) return null;
+    let mode;
+    if (url.pathname === "/s" || url.pathname.startsWith("/s/")) mode = "url";
+    else if (["/mp/homepage", "/mp/appmsgalbum"].includes(url.pathname)) mode = "homepage";
+    else return null;
+    url.protocol = "https:";
+    return { url: url.toString(), mode };
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -132,23 +110,21 @@ function parseArgs() {
     usage();
     process.exit(0);
   }
-
-  const url = readFlag(args, "--url") ?? "";
-  const account = readFlag(args, "--account") ?? "";
-  if (url && account) fail("--url 与 --account 只能二选一");
-  if (!url && !account) fail("必须提供 --url 或 --account");
-  if (url && !isWechatArticleUrl(url)) fail("--url 必须是 https://mp.weixin.qq.com 域名下的文章链接");
-
-  return {
-    mode: url ? "url" : "account",
-    url,
-    account,
-    keywords: parseKeywords(readFlag(args, "--keywords")),
-    count: readNumberFlag(args, "--count", DEFAULT_ACCOUNT_COUNT),
-    scanBatch: Math.min(readNumberFlag(args, "--scan-batch", DEFAULT_SCAN_BATCH), DEFAULT_SCAN_BATCH),
-    maxScan: readNumberFlag(args, "--max-scan", DEFAULT_MAX_SCAN),
-    output: readFlag(args, "--output") ?? DEFAULT_OUTPUT,
-  };
+  const flags = new Map();
+  for (let i = 0; i < args.length; i += 2) {
+    const flag = args[i];
+    if (!["--url", "--count", "--output"].includes(flag)) fail(`不支持的参数: ${flag}；请提供 --url 文章或主页/合集链接`);
+    if (flags.has(flag)) fail(`参数重复: ${flag}`);
+    const value = args[i + 1];
+    if (!value || value.startsWith("--")) fail(`参数缺少值: ${flag}`);
+    flags.set(flag, value);
+  }
+  const input = wechatUrl(flags.get("--url") ?? "");
+  if (!input) fail("--url 必须是 mp.weixin.qq.com 的文章、主页或合集链接");
+  const rawCount = flags.get("--count") ?? String(DEFAULT_COUNT);
+  const count = Number(rawCount);
+  if (!/^[1-9]\d*$/.test(rawCount) || !Number.isSafeInteger(count)) fail("--count 必须为正整数");
+  return { ...input, count, output: flags.get("--output") ?? DEFAULT_OUTPUT };
 }
 
 async function assertExecutableFile(filePath, label) {
@@ -197,7 +173,7 @@ function runJson(command, args) {
         return;
       }
 
-      if (code !== 0) {
+      if (code !== 0 || parsed?.ok === false) {
         const error = String(parsed.error ?? stderr ?? `命令失败，退出码 ${code}`);
         rejectPromise(new Error(error));
         return;
@@ -205,67 +181,6 @@ function runJson(command, args) {
       resolvePromise(parsed);
     });
   });
-}
-
-function toArticleSummary(item) {
-  const link = String(item.link ?? "").trim();
-  if (!isWechatArticleUrl(link)) return null;
-
-  const createTime = Number(item.create_time ?? NaN);
-  return {
-    title: String(item.title ?? "").trim(),
-    link,
-    digest: String(item.digest ?? "").trim(),
-    author: String(item.author ?? "").trim(),
-    create_time: Number.isFinite(createTime) ? createTime : null,
-    item_show_type: Number(item.item_show_type ?? 0),
-    is_deleted: Boolean(item.is_deleted),
-  };
-}
-
-function articleMatches(article, keywords) {
-  if (keywords.length === 0) return true;
-  const haystack = `${article.title}\n${article.digest}\n${article.author}`.toLowerCase();
-  return keywords.some((keyword) => haystack.includes(keyword.toLowerCase()));
-}
-
-async function searchAccount(wxHunter, keyword) {
-  const data = await runJson(wxHunter, ["search", keyword, "--begin", "0", "--size", "5"]);
-  const accounts = Array.isArray(data.accounts) ? data.accounts : [];
-  if (accounts.length === 0) fail(`未搜索到公众号: ${keyword}`);
-  return accounts[0];
-}
-
-async function listCandidateArticles(options, fakeid) {
-  const selected = [];
-  const seen = new Set();
-  let begin = 0;
-  const targetCount = options.keywords.length > 0 ? options.count : Math.min(options.count, DEFAULT_ACCOUNT_COUNT);
-
-  while (selected.length < targetCount && begin < options.maxScan) {
-    const data = await runJson(options.wxHunter, [
-      "account-posts",
-      fakeid,
-      "--begin",
-      String(begin),
-      "--size",
-      String(options.scanBatch),
-    ]);
-    const rawArticles = Array.isArray(data.articles) ? data.articles : [];
-    if (rawArticles.length === 0) break;
-
-    for (const raw of rawArticles) {
-      const article = toArticleSummary(raw);
-      if (!article || article.is_deleted || seen.has(article.link)) continue;
-      seen.add(article.link);
-      if (articleMatches(article, options.keywords)) selected.push(article);
-      if (selected.length >= targetCount) break;
-    }
-
-    begin += options.scanBatch;
-  }
-
-  return selected;
 }
 
 async function fetchArticleHtml(wxHunter, article) {
@@ -315,45 +230,42 @@ async function collectByUrl(options) {
   printJson({ ok: true, mode: "url", output, count: 1, articles: [{ title: sample.title, link: sample.link }] });
 }
 
-async function collectByAccount(options) {
-  const account = await searchAccount(options.wxHunter, options.account);
-  const fakeid = String(account.fakeid ?? "");
-  if (!fakeid) fail(`公众号搜索结果缺少 fakeid: ${options.account}`);
-
-  const candidates = await listCandidateArticles(options, fakeid);
-  if (candidates.length === 0) fail("未找到符合条件的文章");
-
+async function collectByHomepage(options) {
+  const directory = await runJson(options.wxHunter, ["homepage", options.url]);
+  const seen = new Set();
+  const candidates = [];
+  for (const item of Array.isArray(directory.links) ? directory.links : []) {
+    const article = wechatUrl(String(item.url ?? ""));
+    if (!article || article.mode !== "url" || seen.has(article.url)) continue;
+    seen.add(article.url);
+    candidates.push({ title: String(item.title ?? ""), link: article.url, author: "" });
+    if (candidates.length >= options.count) break;
+  }
+  if (candidates.length === 0) fail("用户提供的主页/合集中没有可读取的文章链接");
   const samples = [];
   for (const article of candidates) {
+    if (samples.length > 0) await delay(1000);
     samples.push(await fetchArticleHtml(options.wxHunter, article));
   }
-
   const output = await writeOutput(options.output, {
-    mode: "account",
-    account: {
-      fakeid,
-      nickname: String(account.nickname ?? options.account),
-      alias: String(account.alias ?? ""),
-      signature: String(account.signature ?? ""),
-    },
-    keywords: options.keywords,
+    mode: "homepage",
+    source_url: options.url,
     collected_at: new Date().toISOString(),
-    scanned_limit: options.maxScan,
+    sample_limit: options.count,
     articles: samples,
   });
-
   printJson({
     ok: true,
-    mode: "account",
+    mode: "homepage",
     output,
     count: samples.length,
-    account: { nickname: String(account.nickname ?? options.account), alias: String(account.alias ?? "") },
     articles: samples.map((item) => ({ title: item.title, link: item.link, publish_time: item.publish_time })),
   });
 }
 
 async function main() {
   const options = parseArgs();
+  workspaceOutputPath(options.output);
   const wxHunter = await resolveWxHunterPath();
   if (!wxHunter) {
     fail(
@@ -367,7 +279,7 @@ async function main() {
     await collectByUrl(options);
     return;
   }
-  await collectByAccount(options);
+  await collectByHomepage(options);
 }
 
 main().catch((error) => {

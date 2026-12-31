@@ -42,7 +42,7 @@ metadata:
 | `wx-mp-publisher` | Markdown → 草稿箱（relay 发布） | `wx-mp-publisher` |
 | `wx-mp-engagement` | 创作者中心数据抓取 | `wx-mp-engagement` |
 
-跨领域通用技能：`wx-mp-hunter`（公众号文章与发布列表采集）、`smart-search`（跨平台搜索，选题调研优先走小红书 / 知乎 / 微博等社交平台，不用通用搜索引擎）、`content-calibrator`（DNA 表现评估）、`published-track`（发布记录与指标库）。
+跨领域通用技能：`wx-mp-hunter`（读取用户提供的文章、主页或合集链接；仅有公众号名时请用户补充链接）、`smart-search`（跨平台搜索，选题调研优先走小红书 / 知乎 / 微博等社交平台，不用通用搜索引擎）、`content-calibrator`（DNA 表现评估）、`published-track`（发布记录与指标库）。
 
 ## 风格与 DNA
 
@@ -51,7 +51,7 @@ metadata:
 ## 数据与记录
 
 - 发布记录统一走 `published-track`（入库时传 `--account`；`dna_id` 经作品目录 `dna-meta.json` 自动关联）
-- DNA 表现评估的引擎是 `content-calibrator`（触发、基线归一化、趋势、报告结构）；**wx_mp 的全部复盘工作（heartbeat 按量触发 + 用户临时发起）统一走 Review Workflow**，由它调用上述技能并用公众号归因方法分析。评估报告落 `wx_mp/dna/<dna-id>/evals/`，建议经用户逐条确认后走 Style DNA Workflow 回写 DNA
+- DNA 定量表现评估使用 `content-calibrator`（触发、基线归一化、趋势、报告结构）与 `published-track`，统一走 Review Workflow，以公众号归因方法分析。评估报告落 `wx_mp/dna/<dna-id>/evals/`，建议经用户逐条确认后走 Style DNA Workflow 回写 DNA。仅做样本拆解与共性归纳时，按 `content-calibrator` 的内容证据与分维度聚合参考执行，不触发评估标记；正式建/改 DNA 仍走 Style DNA Workflow。
 - 平台级数据（受众画像、对标记录、平台状态）存平台运营文件夹 `wx_mp/calibration/`
 - 平台运营文件夹 `wx_mp/` 统一存放运营产出物、知识、经验和记录表格（如 `wx_mp/ref/` 参考材料、`wx_mp/outputs/` 文章与图片、`wx_mp/wenyan-theme/` 排版主题）；与 `wx_mp/dna/`、`wx_mp/calibration/` 等结构化数据目录分开，不混放
 - 数据是用来指导下一轮改进的，不是为了凑数字——每次复盘必须有明确的下一步动作

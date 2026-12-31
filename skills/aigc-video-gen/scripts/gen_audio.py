@@ -37,7 +37,7 @@ def workspace() -> tuple[str, str]:
 def audio_info(path: Path) -> dict:
     result = subprocess.run(
         ["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", str(path)],
-        capture_output=True, text=True, timeout=30, check=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=True,
     )
     info = json.loads(result.stdout)
     streams = info.get("streams", [])

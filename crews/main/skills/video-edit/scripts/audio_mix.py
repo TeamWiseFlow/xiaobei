@@ -30,7 +30,7 @@ def die(msg: str, code: int = 1) -> None:
 
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess:
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode:
         raise ValueError(f"{cmd[0]} 失败: {r.stderr[-1000:]}")
     return r

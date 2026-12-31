@@ -82,7 +82,7 @@ def get_duration(filepath: str) -> float:
         result = subprocess.run(
             ["ffprobe", "-v", "quiet", "-print_format", "json",
              "-show_format", filepath],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
         )
         if result.returncode == 0:
             data = json.loads(result.stdout)
@@ -98,7 +98,7 @@ def get_video_dimensions(filepath: str) -> tuple[int, int]:
         result = subprocess.run(
             ["ffprobe", "-v", "quiet", "-print_format", "json",
              "-select_streams", "v:0", "-show_streams", filepath],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
         )
         if result.returncode == 0:
             data = json.loads(result.stdout)
@@ -122,7 +122,7 @@ def _segment_has_audio(path: str) -> bool:
         result = subprocess.run(
             ["ffprobe", "-v", "quiet", "-select_streams", "a",
              "-show_entries", "stream=codec_type", "-of", "csv=p=0", path],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
         )
         return bool(result.stdout.strip())
     except subprocess.SubprocessError:
@@ -222,7 +222,7 @@ def _run_ffmpeg(cmd: list[str], label: str, timeout: int = 600) -> None:
     try:
         with open(stderr_path, "w") as stderr_fh:
             result = subprocess.run(
-                wrapped_cmd, stdout=subprocess.DEVNULL, stderr=stderr_fh, text=True, timeout=timeout,
+                wrapped_cmd, stdout=subprocess.DEVNULL, stderr=stderr_fh, text=True, encoding="utf-8", errors="replace", timeout=timeout,
             )
         if result.returncode != 0:
             # Read only the tail of stderr for the error message
@@ -272,7 +272,7 @@ def _apply_crossfade(video_files: list[str], width: int, height: int,
         return concat_path
 
     # 探 ffmpeg 带 xfade
-    probe = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True, timeout=30)
+    probe = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     if probe.returncode != 0 or "xfade" not in probe.stdout:
         print("[warn] ffmpeg 不带 xfade 滤镜，退硬切不鲂 crossfade")
         return concat_path
@@ -284,7 +284,7 @@ def _apply_crossfade(video_files: list[str], width: int, height: int,
         r = subprocess.run([
             "ffprobe", "-v", "quiet", "-print_format", "json",
             "-show_streams", "-select_streams", "v", vf,
-        ], capture_output=True, text=True, timeout=30)
+        ], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         if r.returncode != 0:
             print(f"[warn] ffprobe 取 {vf} duration 失败，退硬切")
             return concat_path

@@ -17,7 +17,7 @@ description: 从自然语言描述或对标公众号文章生成自定义排版 
 
 - **自然语言转 CSS**：理解视觉需求（如"赛博朋克风"、"深色代码块"、"带装饰的引用块"），转换为精确的 CSS 代码
 - **微信文章仿样式生成**：当用户提供 `https://mp.weixin.qq.com` 文章链接时，调用 `wx-mp-hunter fetch <url> --html` 获取正文 HTML，分析原文排版特征后生成 wenyan CSS
-- **公众号近期文章归纳生成**：当用户提供公众号账号时，调用 `wx-mp-hunter search` + `account-posts` + `fetch --html` 采集近期文章 HTML，抽取共性后生成模板
+- **主页 / 合集样式归纳**：用户提供主页、专题页或合集链接时，由采集脚本读取目录并获取文章 HTML，抽取共性后生成模板；只有账号名时请用户补充链接
 - **主题注册到 index.json**：生成自定义 CSS 后，把主题信息写入工作区 `wx_mp/wenyan-theme/index.json`，`wx-mp-publisher` 会从这里读自定义主题
 - **微信排版规范适配**：严格遵循 `#wenyan` 命名空间约束，确保样式能完美注入微信公众号 DOM 结构
 - **高级排版特效**：支持伪元素 (`::before`/`::after`)、渐变背景 (`linear-gradient`)、内联 SVG/Base64 图片等高级 CSS 特性
@@ -26,52 +26,29 @@ description: 从自然语言描述或对标公众号文章生成自定义排版 
 
 ## 输入模式识别
 
-本工具支持三种模式，按以下优先级判断：
+本工具支持三种输入：
 
-1. **单篇文章 URL 模式**：用户输入包含 `https://mp.weixin.qq.com` 开头的链接。
-2. **公众号账号模式**：用户明确提供微信公众号账号名、别名或要求“参考某公众号/抓取某公众号最近文章”。
-3. **自然语言模式**：没有微信文章链接或公众号账号时，按普通视觉需求生成。
+1. **文章链接**：用户提供 `mp.weixin.qq.com/s` 文章链接，采集单篇正文 HTML。
+2. **主页 / 专题页 / 合集链接**：用户提供 `mp/homepage` 或 `mp/appmsgalbum` 链接，从该目录采样文章。
+3. **自然语言**：按视觉需求生成 CSS；若用户希望参考某公众号但只提供名称，请先取得文章或目录链接。
 
 ---
 
 ## 文章采集脚本
 
-通过 PATH 调用 wrapper：`generate-wenyan-theme <cmd>`，无需拼接脚本路径。
-
-调用方式：`generate-wenyan-theme ...`
-
-该脚本会调用全局 `wx-mp-hunter` wrapper：
-
-- URL 模式：`wx-mp-hunter fetch <url> --html`
-- 账号模式：`wx-mp-hunter search <account>` → `account-posts <fakeid>` → 对候选文章逐篇 `fetch --html`
-
-### URL 模式
+通过 PATH wrapper 执行，脚本自动调用 `wx-mp-hunter` 并保存中间结果，不手工拼接文章采集循环。
 
 ```bash
-generate-wenyan-theme --url <mp.weixin.qq.com-url> --output wx_mp/wenyan-theme/sources.json
+generate-wenyan-theme --url <文章或主页/合集链接> --output wx_mp/wenyan-theme/sources.json
 ```
 
-输出 JSON 中 `articles[0].content_html` 为文章正文 HTML。
-
-### 公众号账号模式
+文章链接只获取单篇；主页 / 合集链接默认按页面顺序取前 10 篇去重文章，可通过 `--count N` 指定样本上限。该上限不代表最新 N 篇，也不代表账号完整历史。
 
 ```bash
-generate-wenyan-theme --account <公众号名> --count 10 --output wx_mp/wenyan-theme/sources.json
+generate-wenyan-theme --url <主页或合集链接> --count 10 --output wx_mp/wenyan-theme/sources.json
 ```
 
-如果用户同时给出关键词或筛选信息，传入 `--keywords`：
-
-```bash
-generate-wenyan-theme --account <公众号名> --keywords "关键词1,关键词2" --count 10 --scan-batch 20 --max-scan 100 --output wx_mp/wenyan-theme/sources.json
-```
-
-筛选规则：
-
-- 无关键词：默认取最近 10 篇。
-- 有关键词：先抓最近 20 篇，按标题、摘要、作者匹配关键词；不足目标数量时继续抓下一批 20 篇，直到满足数量、无更多文章或达到 `--max-scan`。
-- 每篇文章会通过 `fetch --html` 获取 `content_html`。
-
-> 若 `wx-mp-hunter` 返回 `SESSION_EXPIRED`，按 `wx-mp-hunter` 技能的扫码登录流程处理后重试原命令。
+读取输出 JSON 的 `articles[].content_html` 分析样式。脚本仅接受用户提供的链接，不提供账号名模式。遇到验证页或抓取失败时报告实际错误，交用户处理或补充可读文章，不调用公众号后台登录。
 
 ---
 
@@ -272,38 +249,13 @@ generate-wenyan-theme --account <公众号名> --keywords "关键词1,关键词2
 4. **生成 CSS**：将可迁移特征映射到 `#wenyan` 选择器体系，不复制无效的微信原始 class 或 inline style。
 5. **保存文件、注册主题并引导发布**。
 
-### C. 公众号账号模式
+### C. 主页 / 专题页 / 合集模式
 
-1. **识别账号与筛选意图**：提取公众号账号名；如果用户提供关键词、主题、人群或文章类型，将其整理为 `--keywords`。
-2. **采集样本**：
-   - 无筛选信息：抓最近 10 篇。
-   - 有筛选信息：从最近 20 篇开始筛选，不足则继续下一批 20 篇。
-   ```bash
-   generate-wenyan-theme --account <公众号名> --count 10 --output wx_mp/wenyan-theme/sources.json
-   ```
-   或：
-   ```bash
-   generate-wenyan-theme --account <公众号名> --keywords "关键词1,关键词2" --count 10 --scan-batch 20 --max-scan 100 --output wx_mp/wenyan-theme/sources.json
-   ```
-3. **向用户确认**：生成 CSS 前，必须向用户展示拟参考的文章列表（标题、发布时间/链接、匹配关键词），并询问是否继续。用户确认后再生成。
-4. **抽取共性**：优先使用多篇文章共同出现的视觉规律；冲突样式按出现频次和标题层级一致性取舍。
-5. **生成 CSS**：输出一个适合该账号整体调性的 wenyan 主题，而不是拼贴单篇文章的局部样式。
-6. **保存文件、注册主题并引导发布**。
-
-
----
-
-## 生成前确认要求
-
-仅公众号账号模式需要生成前确认。确认消息应包含：
-
-- 公众号名称/别名
-- 实际采集文章数量
-- 文章标题列表
-- 如有关键词：说明命中的关键词或筛选依据
-- 输出主题文件名建议
-
-用户确认“继续/可以/确认”后，才能写 CSS 文件。
+1. 确认用户提供的目录链接与样本数量上限。
+2. 调用采集脚本，一次完成目录读取、文章去重、正文采集和 JSON 保存。
+3. 展示实际采集的文章标题与来源链接，说明覆盖范围；按用户主题要求选择相关样本，不把目录顺序当作发布时间顺序。
+4. 依据样本中重复出现的视觉规律生成 CSS，保留冲突与样本不足的说明。
+5. 保存文件、注册主题并引导发布。
 
 ---
 

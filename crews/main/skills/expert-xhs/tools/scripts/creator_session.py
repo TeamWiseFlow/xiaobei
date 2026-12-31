@@ -14,6 +14,7 @@ from typing import Iterator
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+from xhs_utils.relay_transport import signing_as
 from xhs_utils.runtime_logs import append_log, prune_daily_markers
 
 
@@ -101,6 +102,7 @@ def _write_session(auth, *, login_id: str | None = None) -> None:
         "version": 1,
         "login_id": login_id or uuid4().hex,
         "source": "Creator local QR",
+        "user_id": getattr(auth, "user_id", ""),
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "cookies": auth.profile.cookie_map,
         "host_cookie_state": auth._cookie_store.export_state(),
@@ -149,14 +151,16 @@ def creator_api() -> Iterator:
         fcntl.flock(lock_fd, fcntl.LOCK_EX)
         state = _read_session()
         auth_class, api_class = _imports()
-        auth = auth_class.from_cookie(
-            state["cookies"],
-            host_cookie_state=state.get("host_cookie_state") or {},
-            local_storage=state.get("local_storage") or {},
-            session_storage=state.get("session_storage") or {},
-            dsl=state.get("dsl") or "",
-            web_profile_fields=state.get("web_profile_fields") or {},
-        )
+        uid = state["cookies"].get("x-user-id-creator.xiaohongshu.com") or state.get("user_id")
+        with signing_as("xhs", uid):
+            auth = auth_class.from_cookie(
+                state["cookies"], user_id=uid or "",
+                host_cookie_state=state.get("host_cookie_state") or {},
+                local_storage=state.get("local_storage") or {},
+                session_storage=state.get("session_storage") or {},
+                dsl=state.get("dsl") or "",
+                web_profile_fields=state.get("web_profile_fields") or {},
+            )
         saved_session = state.get("session_state") or {}
         for field, key in (
             ("dsllt", "dsllt"),
@@ -177,15 +181,16 @@ def creator_api() -> Iterator:
         os.close(lock_fd)
 
 
-def login_local(*, commit_guard=nullcontext, show_in_terminal=True) -> None:
+def login_local(*, commit_guard=nullcontext, show_in_terminal=True, qr_image_path=None) -> None:
     auth_class, api_class = _imports()
-    qr_image = Path(os.environ.get(
+    qr_image = Path(qr_image_path or os.environ.get(
         "XHS_CREATOR_QR_IMAGE",
         "/tmp/qr-xhs.png",
     )).expanduser()
-    os.environ["XHS_CREATOR_QR_IMAGE"] = str(qr_image)
     try:
-        auth = auth_class.from_qrcode_login(show_in_terminal=show_in_terminal)
+        auth = auth_class.from_qrcode_login(
+            show_in_terminal=show_in_terminal, qr_image_path=str(qr_image),
+        )
         try:
             success, message, data = api_class(auth).get_user_info()
             if not success:

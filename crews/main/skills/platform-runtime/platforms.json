@@ -51,7 +51,7 @@
     "im": [],
     "live": ["live send"],
     "creator": ["channel create"],
-    "publish": [],
+    "publish": ["item publish", "item delete"],
     "metrics": {"views": "views", "likes": "likes", "comments": "comments"}
   },
   "weibo": {
@@ -63,7 +63,7 @@
     "origin": "https://weibo.com",
     "cookie_domain": "weibo.com",
     "required_cookies": [["SUB"]],
-    "hunter": ["user get", "user items", "item get", "item search", "comment list", "feed list"],
+    "hunter": ["user get", "user items", "item get", "item search", "comment list", "feed list", "keyword hot"],
     "interact": [],
     "im": [],
     "live": [],

@@ -1,2 +1,20 @@
 #!/bin/sh
-exec '/usr/bin/node' '/home/ctyun/wiseflow/openclaw/dist/index.js' "$@"
+set -eu
+XIAOBEI_CLI_SELF=$0
+while [ -L "$XIAOBEI_CLI_SELF" ]; do
+  XIAOBEI_CLI_DIR=$(CDPATH= cd -P "$(dirname "$XIAOBEI_CLI_SELF")" && pwd)
+  XIAOBEI_CLI_SELF=$(readlink "$XIAOBEI_CLI_SELF")
+  case "$XIAOBEI_CLI_SELF" in
+    /*) ;;
+    *) XIAOBEI_CLI_SELF="$XIAOBEI_CLI_DIR/$XIAOBEI_CLI_SELF" ;;
+  esac
+done
+XIAOBEI_CLI_ROOT=$(CDPATH= cd -P "$(dirname "$XIAOBEI_CLI_SELF")/.." && pwd)
+if [ -x "$XIAOBEI_CLI_ROOT/tools/node/bin/node" ]; then
+  XIAOBEI_CLI_NODE="$XIAOBEI_CLI_ROOT/tools/node/bin/node"
+elif [ -x "$XIAOBEI_CLI_ROOT/tools/node/node.exe" ]; then
+  XIAOBEI_CLI_NODE="$XIAOBEI_CLI_ROOT/tools/node/node.exe"
+else
+  XIAOBEI_CLI_NODE=node
+fi
+exec "$XIAOBEI_CLI_NODE" "$XIAOBEI_CLI_ROOT/openclaw/dist/index.js" "$@"

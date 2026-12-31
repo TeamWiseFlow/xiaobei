@@ -18,7 +18,7 @@ metadata:
 >
 > | 模式 | 触发条件 | 端点 | 模型候选链 |
 > |------|---------|------|-----------|
-> | DashScope 业务空间 | `WORKSPACE_ID` + `MODELSTUDIO_API_KEY`（或 `DASHSCOPE_API_KEY`） | `https://{WORKSPACE_ID}.cn-beijing.maas.aliyuncs.com/api/v1` | `qwen-image-3.0-pro` → `qwen-image-3.0` → `qwen-image-2.0-pro-2026-06-22` |
+> | DashScope 业务空间 | `WORKSPACE_ID` + `MODELSTUDIO_API_KEY`（或 `DASHSCOPE_API_KEY`） | `https://{WORKSPACE_ID}.cn-beijing.maas.aliyuncs.com/api/v1` | `qwen-image-3.0-pro` → `qwen-image-3.0` → `qwen-image-2.1-pro` → `qwen-image-2.1-turbo` |
 > | Agent Plan | `AWK_API_KEY` | `https://token-plan.cn-beijing.maas.aliyuncs.com/api/v1` | `qwen-image-3.0-pro` → `wan2.7-image-pro` → `wan2.7-image` |
 >
 > `auto` 优先使用完整的业务空间凭据，否则使用 Agent Plan。显式指定 `dashscope` / `plan` 时只使用对应端点、凭据和候选链；缺少对应凭据就报错，不切换模式。`--model` 只覆盖模型，不改变模式。
@@ -48,7 +48,7 @@ awk-img-gen --platform dashscope --prompt "your prompt here"
 awk-img-gen --platform plan --prompt "your prompt here"
 
 # 指定模型（显式指定时不 fallback）
-awk-img-gen --prompt "..." --platform dashscope --model "qwen-image-2.0-pro-2026-06-22"
+awk-img-gen --prompt "..." --platform dashscope --model "qwen-image-2.1-pro"
 
 # Image-edit（1-3 张参考图；URL / data URI / 本地路径均可）
 awk-img-gen --prompt "add a lighthouse" --image "https://example.com/source.jpg"

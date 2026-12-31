@@ -205,6 +205,24 @@ def main(argv=None):
     cmd.add_argument("--conversation-file", required=True)
     cmd = sub.add_parser("status")
     cmd.add_argument("--request-id", required=True)
+    cmd = sub.add_parser("list")
+    cmd.add_argument("--limit", type=int, default=20)
+    for name in ("history", "export"):
+        cmd = sub.add_parser(name)
+        target = cmd.add_mutually_exclusive_group(required=True)
+        target.add_argument("--conversation-id")
+        target.add_argument("--to-user-id")
+        target.add_argument("--conversation-file")
+        cmd.add_argument("--short-id")
+        cmd.add_argument("--conversation-type", type=int, choices=(1, 2), default=1)
+        cmd.add_argument("--count", type=int, default=50)
+        if name == "history":
+            cmd.add_argument("--cursor", type=int, default=0)
+        else:
+            cmd.add_argument("--output", required=True)
+            cmd.add_argument("--mode", choices=("sync", "backfill"), default="sync")
+            cmd.add_argument("--max-pages", type=int, default=10)
+            cmd.add_argument("--days", type=int)
     for name in ("send", "send-to", "reply"):
         cmd = sub.add_parser(name)
         if name == "send":
@@ -227,7 +245,44 @@ def main(argv=None):
     cmd.add_argument("--max-events", type=int, default=100)
     cmd.add_argument("--output")
     args = parser.parse_args(argv)
-    if args.command in {"send", "send-to", "reply"}:
+    if args.command in {"list", "history", "export"}:
+        from douyin_utils import im_history
+        if args.command == "list" and not 1 <= args.limit <= 100:
+            raise ValueError("INVALID_COLLECTION_LIMIT")
+        if args.command != "list" and not 1 <= args.count <= 50:
+            raise ValueError("INVALID_HISTORY_PAGE")
+        if args.command == "export" and not 1 <= args.max_pages <= 20:
+            raise ValueError("INVALID_HISTORY_EXPORT")
+        if args.command != "list" and args.to_user_id:
+            numeric(args.to_user_id)
+        if args.command != "list" and args.conversation_id and not args.short_id:
+            raise ValueError("CONVERSATION_SHORT_ID_REQUIRED")
+        if args.command != "list" and args.to_user_id and args.conversation_type != 1:
+            raise ValueError("PRIVATE_TARGET_REQUIRES_CONVERSATION_TYPE_ONE")
+        uid = im_history.account()
+        if args.command == "list":
+            result = im_history.conversations(uid, args.limit)
+        else:
+            cid, short_id = args.conversation_id, args.short_id
+            if args.conversation_file:
+                existing = store.load_conversation(args.conversation_file)
+                if str(existing['my_user_id']) != uid or args.conversation_type != 1:
+                    raise ValueError("CONVERSATION_ACCOUNT_MISMATCH")
+                cid, short_id = existing['conversation_id'], existing['conversation_short_id']
+            if args.to_user_id:
+                peer = str(numeric(args.to_user_id))
+                matches = [row for row in im_history.conversations(uid, 100)['data']
+                    if row['conversation_type'] == 1 and set(row['conversation_id'].split(':')[2:]) == {uid, peer}]
+                if len(matches) != 1:
+                    raise ValueError("CONVERSATION_NOT_IN_SNAPSHOT")
+                cid, short_id = matches[0]['conversation_id'], matches[0]['conversation_short_id']
+        if args.command == "history":
+            result = im_history.history(uid, cid, short_id,
+                kind=args.conversation_type, cursor=args.cursor, count=args.count)
+        elif args.command == "export":
+            result = im_history.export(uid, cid, short_id, args.output,
+                kind=args.conversation_type, mode=args.mode, pages=args.max_pages, count=args.count, days=args.days)
+    elif args.command in {"send", "send-to", "reply"}:
         result = execute_send(args)
     elif args.command == "status":
         uid = str(numeric(session().state.get("uid", "")))

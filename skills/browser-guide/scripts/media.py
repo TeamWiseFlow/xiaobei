@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare upload copies and crop genuine screenshots; never drive a browser."""
+"""Stage uploads, crop evidence, and export local HTML through shared Chromium."""
 import argparse
 import hashlib
 import json
@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import uuid
 
@@ -90,6 +91,30 @@ def crop_evidence(args):
             "sourceSha256": digest(source), "sha256": digest(output)}
 
 
+def render_html(args):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "browser/bridge"))
+    from shared_playwright import render_document
+
+    source = Path(args.html).expanduser().resolve(strict=True)
+    output = Path(args.output).expanduser().absolute()
+    if not source.is_file() or source.suffix.lower() not in {".html", ".htm"}:
+        raise ValueError("html must be a local HTML file")
+    if output.suffix.lower() not in {".pdf", ".png"}:
+        raise ValueError("output must end with .pdf or .png")
+    if output.exists() or output.is_symlink():
+        raise ValueError("output must be a new file; choose another name")
+    if args.selector and output.suffix.lower() == ".pdf":
+        raise ValueError("selector applies only to PNG; use print CSS for PDF")
+    if not (100 <= args.width <= 4096 and 100 <= args.height <= 4096
+            and math.isfinite(args.scale) and 0.1 <= args.scale <= 4):
+        raise ValueError("viewport must be 100..4096 and scale must be 0.1..4")
+    css_file = Path(args.css_file).expanduser().resolve(strict=True) if args.css_file else None
+    output.parent.mkdir(parents=True, exist_ok=True)
+    result = render_document(source, output, width=args.width, height=args.height, scale=args.scale,
+                             selector=args.selector, css_file=css_file)
+    return {**result, "source": str(source), "sha256": digest(output)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -102,10 +127,19 @@ def main():
     crop.add_argument("--geometry", required=True)
     crop.add_argument("--output", required=True)
     crop.set_defaults(run=crop_evidence)
+    render = commands.add_parser("render-html", help="export local HTML using the installed shared Chromium")
+    render.add_argument("--html", required=True)
+    render.add_argument("--output", required=True, help="new .pdf or .png file")
+    render.add_argument("--selector", help="capture one element instead of the full page (PNG only)")
+    render.add_argument("--css-file", help="UTF-8 stylesheet, including optional @page/print rules")
+    render.add_argument("--width", type=int, default=1280)
+    render.add_argument("--height", type=int, default=900)
+    render.add_argument("--scale", type=float, default=1)
+    render.set_defaults(run=render_html)
     args = parser.parse_args()
     try:
         print(json.dumps(args.run(args), ensure_ascii=False, indent=2))
-    except (OSError, ValueError, KeyError, ImportError) as error:
+    except (OSError, ValueError, KeyError, ImportError, RuntimeError) as error:
         parser.exit(1, f"browser-guide: {error}\n")
 
 

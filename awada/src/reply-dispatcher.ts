@@ -3,6 +3,7 @@ import type { ClawdbotConfig, RuntimeEnv } from "./runtime-api.js";
 import type { OutboundTarget } from "./redis-types.js";
 import { deliverAwadaReply } from "./outbound.js";
 import { waitForAwadaOperation } from "./api.js";
+import { awadaSendContext, logAwadaSend } from "./send-diagnostics.js";
 
 export type CreateAwadaReplyDispatcherParams = {
   cfg: ClawdbotConfig;
@@ -50,6 +51,16 @@ export function createAwadaReplyDispatcher(params: CreateAwadaReplyDispatcherPar
     replyOptions: { onModelSelected: pipeline.onModelSelected, disableBlockStreaming: true },
     delivery: {
       observeMessageSent: true as const,
+      onError: (error: unknown) => {
+        logAwadaSend(
+          "reply.failed",
+          awadaSendContext(params, {
+            inboundEventId: params.inboundEventId,
+            accountId: params.accountId,
+          }),
+          { stage: "reply_dispatch", error },
+        );
+      },
       preparePayload: (
         payload: Parameters<typeof deliverAwadaReply>[0]["payload"],
         info: { kind: string },

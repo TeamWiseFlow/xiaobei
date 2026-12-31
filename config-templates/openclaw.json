@@ -27,26 +27,6 @@
         "api": "anthropic-messages",
         "models": [
           {
-            "id": "deepseek-v4.1-flash-1017",
-            "name": "deepseek-v4.1-flash-1017",
-            "reasoning": false,
-            "input": [
-              "text",
-              "image"
-            ],
-            "contextWindow": 1000000,
-            "maxTokens": 393216,
-            "cost": {
-              "input": 0,
-              "output": 0,
-              "cacheRead": 0,
-              "cacheWrite": 0
-            },
-            "compat": {
-              "thinkingFormat": "openai"
-            }
-          },
-          {
             "id": "qwen3.8-flash",
             "name": "qwen3.8-flash",
             "reasoning": true,
@@ -56,14 +36,38 @@
             ],
             "contextWindow": 983616,
             "maxTokens": 131072,
+            "compat": {
+              "thinkingFormat": "openai"
+            }
+          },
+          {
+            "id": "qwen4-35b-a3b",
+            "name": "qwen4-35b-a3b",
+            "reasoning": true,
+            "input": [
+              "image"
+            ],
+            "contextWindow": 983616,
+            "maxTokens": 128000,
+            "compat": {
+              "thinkingFormat": "openai"
+            }
+          },
+          {
+            "id": "deepseek-v4.1-flash",
+            "name": "deepseek-v4.1-flash",
+            "reasoning": true,
+            "input": [
+              "text",
+              "image"
+            ],
+            "contextWindow": 1000000,
+            "maxTokens": 65536,
             "cost": {
               "input": 0,
               "output": 0,
               "cacheRead": 0,
               "cacheWrite": 0
-            },
-            "compat": {
-              "thinkingFormat": "openai"
             }
           }
         ]
@@ -73,27 +77,30 @@
   "agents": {
     "defaults": {
       "model": {
-        "primary": "bailian/deepseek-v4.1-flash-1017",
+        "primary": "bailian/deepseek-v4.1-flash",
         "fallbacks": [
           "bailian/qwen3.8-flash"
         ]
       },
       "imageModel": {
-        "primary": "bailian/qwen3.8-flash",
+        "primary": "bailian/qwen4-35b-a3b",
         "fallbacks": [
-          "bailian/deepseek-v4.1-flash-1017"
+          "bailian/qwen3.8-flash"
         ]
       },
       "models": {
-        "bailian/deepseek-v4.1-flash-1017": {},
-        "bailian/qwen3.8-flash": {}
+        "bailian/qwen3.8-flash": {
+          "alias": "bailian/qwen3.8"
+        },
+        "bailian/deepseek-v4.1-flash": {
+          "alias": "bailian/deepseek"
+        },
+        "bailian/qwen4-35b-a3b": {
+          "alias": "bailian/qwen4"
+        }
       },
       "compaction": {
         "mode": "safeguard"
-      },
-      "thinkingDefault": "medium",
-      "heartbeat": {
-        "every": "0m"
       },
       "maxConcurrent": 3,
       "subagents": {
@@ -103,13 +110,15 @@
       },
       "modelPolicy": {
         "allow": [
-          "bailian/deepseek-v4.1-flash-1017",
-          "bailian/qwen3.8-flash"
+          "bailian/qwen3.8-flash",
+          "bailian/deepseek-v4.1-flash",
+          "bailian/qwen4-35b-a3b"
         ]
       },
       "systemAgent": {
         "agentId": "it-engineer"
-      }
+      },
+      "decisionModel": "typesafe/jev-latest"
     },
     "entries": {
       "main": {
@@ -370,10 +379,7 @@
         "enabled": false
       },
       "tokenjuice": {
-        "enabled": true,
-        "config": {
-          "agentIds": ["it-engineer"]
-        }
+        "enabled": true
       },
       "memory-core": {
         "enabled": true
@@ -408,7 +414,7 @@
     "migrations": {
       "modelPolicyAllowlist": true
     },
-    "lastTouchedVersion": "2026.10.33"
+    "lastTouchedVersion": "2026.10.35"
   },
   "talk": {
     "agentId": "main"

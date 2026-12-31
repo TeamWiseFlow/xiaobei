@@ -3,7 +3,7 @@
 #
 # Wraps the TypeScript implementation. Agent calls this directly.
 #
-# Usage: viral_chaser.sh --video <local-file> [--audio <local-audio>] [--output-dir <dir>] [--no-frames]
+# Usage: viral_chaser.sh --video <local-file> [--audio <local-audio>] [--output-dir <dir>] [--no-frames] [--no-audio-analysis]
 #
 # Exit codes:
 #   0  Success

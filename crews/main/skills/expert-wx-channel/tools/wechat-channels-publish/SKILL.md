@@ -5,7 +5,7 @@ description: 通过 camoufox-cli 持久化 session wechat-channel 发布视频�
 
 # wechat-channels-publish — 工具说明
 
-使用xiaobei受管浏览器 runtime；脚本继续通过 camoufox-cli 兼容入口，交互操作按 browser-guide 使用 xiaobei_browser 并遵循本文的平台专属 session。不要改用原生 browser 或其他后端。
+使用 xiaobei 受管浏览器 runtime；Python 脚本通过共用桥接以 UTF-8 JSON stdin 调用同一 CLI，交互操作按 browser-guide 使用 xiaobei_browser 并遵循本文的平台专属 session。不要改用原生 browser 或其他后端。
 
 > 本文是 `expert-wx-channel` 专家包内的工具说明书，不独立出现在技能列表中。由相关 Workflow 指引调用。
 
@@ -24,7 +24,7 @@ description: 通过 camoufox-cli 持久化 session wechat-channel 发布视频�
 
 1. 持久化 session `wechat-channel` 已登录（登录态存 session profile 里）。本工具自管探活 + 登录，**不导出 cookie/UA 落中央存储**。登录和发布**全部走无头模式**（camoufox-cli 默认即 headless）。
 2. 首次使用 / 登录态失效时，调用 **`wechat-channels-publish login`**。调用前释放自己持有的交互 lease；其他任务占用时等待，不借用其 token。登录与 `wx-channel-engagement` 共用脚本：
-   - 脚本沿用 `wechat-channel`，从视频号标准入口打开，在实际截图中的登录区域验证可解码的微信二维码，兼容跨域授权 iframe；最多等待 15 秒，不直开 iframe。
+   - 脚本沿用 `wechat-channel`，从视频号标准入口打开，在实际截图中的登录区域验证可解码的微信二维码，兼容跨域授权 iframe；二维码最多等待 30 秒，不直开 iframe。冷启动明确返回尚未就绪时，最多等待原会话 120 秒，不另起浏览器；导航期间的只读探针允许在本轮时限内重试。`OUTCOME_UNKNOWN` 不自动重放。
    - 返回 `already_logged_in: true` → 无需扫码，重新从 Step 1 进入发布页。
    - 只有 `ok: true`、`qr_verified: true` 且包含 `qr_path` 时才发送该路径的图片本身。输出图片位于当前 Workspace 的 `wx_channel/login/`，按本次返回值取图，不复用旧文件。
    - 告知用户「**微信视频号** 登录已失效，请用微信扫码确认，完成后回复“已扫码”」。**Stop and wait**。脚本保存自有 lease 的续接信息并保持原页，不轮询催促用户。

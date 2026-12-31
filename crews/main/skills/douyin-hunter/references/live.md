@@ -24,3 +24,13 @@ douyin-hunter live call --help
 PK 查询前后核对局号，`context_changed` 不归档至旧局。贡献榜推送仅为部分快照，不能当完整榜；推断的 context_battle_id 与服务端 battle_id 分开使用。事件监听不等于音视频转写，礼物/榜单不代表成交额。
 
 history/listen 缺少 webid 时，工具最多从本人身份接口恢复一次经平台下发的标识并缓存；不把已有 device_id 直接代入，不随机生成。WEB_DEVICE_ID_UNAVAILABLE 表示身份响应仍缺字段，保留诊断并复核 douyin-hunter check，不据此认定登出。会话或握手材料缺失时停止；风控与明确登录失效分别报告。公开房间可以属于自己或其他主播，实际访问权限由平台决定。读取与监听仍需真实账号验收。
+
+## 推荐与分区发现
+
+```bash
+douyin-hunter live categories
+douyin-hunter live list --limit 20
+douyin-hunter live list --category 4_103 --limit 20
+```
+
+分区可传路径 ID、明确分区名或其 `https://live.douyin.com/categorynew/...` 链接。网页分区树不完整，不能推断未列出的分区不存在。列表每次最多 100 条、最多 10 页，`page` 保留下一位置；结果是当时的推荐或分区快照，不保证长期稳定排序。分区重名、缺游标或页面结构变化时按错误停止，不自动换入口。直播互动仍走 expert-bd。

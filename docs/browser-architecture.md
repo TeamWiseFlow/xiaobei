@@ -59,11 +59,13 @@ flowchart TD
 | `browser/src/broker/` | 插件生命周期服务、本机认证入口、工具与 CLI 的统一启动所有权 |
 | `test/browser/` | 仓根 ignored 测试、夹具、样例和评测；不强制加入 Git，不塞进正式脚本/skill |
 
-所有技能的 Playwright 统一跟随 `browser/package.json`，驱动只安装在 `browser/node_modules/playwright-core`，Chromium headless shell 只缓存在 `browser/.browsers`。`scripts/install-browser.mjs` 在安装/升级时调用 `scripts/install-playwright.mjs` 预装；deck-render/visual-render、pitch-deck 与 native-ui-card 共用该运行库，Python 技能通过 `browser/bridge/shared_playwright.py` 调用 Node，不另装 Python Playwright。技能安装器拒绝私有 Playwright 声明；运行时缺依赖直接报修复入口，不临时下载或选择系统 Chrome。Camoufox 仍服务平台会话与通用浏览。
+所有技能的 Playwright 统一跟随 `browser/package.json`，驱动只安装在 `browser/node_modules/playwright-core`，Chromium headless shell 只缓存在 `browser/.browsers`。`scripts/install-browser.mjs` 在安装/升级时调用 `scripts/install-playwright.mjs` 预装；deck-render/visual-render、pitch-deck 与 native-ui-card 共用该运行库，Python 技能通过 `browser/bridge/shared_playwright.py` 调用 Node，不另装 Python Playwright。技能安装器拒绝私有 Playwright 声明；运行时缺依赖直接报修复入口，不临时下载或选择系统 Chrome。Camoufox 服务平台会话与通用浏览，YouTube Studio 发布网页部分也复用 Xiaobei Browser，不新增完整 Chromium。
+
+YouTube 发布通过现有 BrowserClient、session 与 lease 操作原 youtube profile，不修改浏览器协议或驱动，不创建新指纹承接旧会话。API 导出身份、原 profile、UA 与当前指纹须一致；浏览器启动前复核已有身份，发布 HTTP 请求采用该导出 UA。原窗口占用时停止，不接管已有页面。该适配尚待真实账号校验，平台拒绝时停止；离线接口测试不能代表 Google 网页校验通过。
 
 `browser/` 是产品运行时，独立依赖树由统一安装器管理。SDK 负责身份生成/映射/启动配置，浏览器内核负责页面实际呈现，Playwright 负责操作；会话、任务所有权、稳定 tab、动作 ref 和结果语义属于我们。公共 `client` / `protocol` 是业务调用边界，直接启动浏览器的本地录制等任务使用受控 driver，不能复制一套 SDK/资产选择逻辑。
 
-`patches/camoufox-cli/` 暂留历史实现。
+历史 CLI 实现已退出产品仓；安装、升级与打包统一使用 `browser/`。
 
 ## 3. 资产、身份和升级边界
 
@@ -229,6 +231,8 @@ API/实现证据：[公开 ARIA snapshot](https://playwright.dev/docs/api/class-
 计量“达到质量标准的成功页面总成本”，含基础/升级模型、重试、闲置、存储网络和运维，并看 P50/P95 延迟与排队。压缩网络字节数不等于模型 token 下降。服务 schema 与 OpenClaw 版本解耦，故障不能静默改走用户模型产生另一笔费用。
 
 ## 8. OSBI 恢复范围、状态与验收
+
+> 本节保留早期恢复方案供历史参考。当前 `expert-osbi` 仅提供 [OSBI Client 安装与接入说明](../crews/main/skills/expert-osbi/SKILL.md)，采集、调度、存储与查询使用客户端的 osbi-manage / osbi-query；不按下述方案恢复小贝内置的 OSBI 流水线。
 
 旧参考仓 WiseFlow 4 的 `core/wis`、`general_process`、Recorder 展示了候选链接编号、关注点/schema、分块、缓存、探索和记录路径；不能把旧接口 `infos + link_block` 当成完整干净正文契约，也不能把未接主流程的规则提取说成既有完整能力。参考基线：`wiseflow4-pro` SHA `5306339c7964bb96e214d3b7bac2eb2d6aff25d6`。后续先做逐项能力台账。
 

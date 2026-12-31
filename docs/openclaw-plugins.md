@@ -1,6 +1,6 @@
-# 小贝 5.8.2 的 OpenClaw 插件
+# 小贝的 OpenClaw 插件
 
-小贝基于 OpenClaw Gateway Extended Stable **2026.10.33**，随包提供下列 **50 个插件**。源码安装、预构建包和 Docker 共用 [发行清单](../config-templates/openclaw-plugins.json)。编译保留 Gateway、Plugin SDK 和 Control UI，另保留无插件清单的图像生成公共模块 `image-generation-core`。
+小贝基于 OpenClaw Gateway Extended Stable **2026.10.35**，随包提供下列 **50 个插件**。源码安装、预构建包和 Docker 共用 [发行清单](../config-templates/openclaw-plugins.json)。编译保留 Gateway、Plugin SDK 和 Control UI，另保留无插件清单的图像生成公共模块 `image-generation-core`。
 
 源码安装仍检出完整的上游 Git 源码。小贝按清单安装依赖、编译插件并从成品目录加载。核心 Worker 仍需要上游 `browser` 工作区提供部分编译依赖。预构建包和 Docker 运行层只带保留插件的源码目录。安装使用上游锁定的依赖版本。
 
@@ -13,14 +13,14 @@
 | 插件 ID | 小贝默认 | 功能和适合启用的场景 |
 | --- | --- | --- |
 | `memory-core` | 开启 | OpenClaw 的默认记忆引擎，负责工作区记忆的检索。建议常开。小贝模板默认不选向量服务，需要语义检索时再配置嵌入后端。 |
-| `tokenjuice` | 仅 IT Engineer 试用 | 在长 `exec` / `bash` 输出进入模型上下文前进行压缩，无额外 Key。适合频繁查日志和仓库的 crew。小贝通过 `plugins.entries.tokenjuice.config.agentIds` 指定试用 crew，默认仅包含 `it-engineer`。 |
+| `tokenjuice` | 开启（全部 crew） | 在长 `exec` / `bash` 输出进入模型上下文前进行压缩，无额外 Key。适合频繁查日志和仓库的 crew。使用原生插件的全局行为，只需设置 `plugins.entries.tokenjuice.enabled`，不配置 `agentIds`。 |
 | `active-memory` | 关闭 | 在符合条件的回复前主动检索已有记忆。适合经常依赖跨会话偏好和项目历史的私人 crew，启用后先观察召回质量和轮次成本。 |
 | `mcp-events` | 关闭 | 订阅已配置的 MCP 事件源并触发 OpenClaw Automations。适合由外部服务通知 crew 的流程，需支持 Events 的 MCP 服务、该服务的鉴权和公开 HTTPS 回调入口。 |
 | `memory-wiki` | 关闭 | 将来源、结论及证据关系整理成可检索的本地 Wiki，可用 Obsidian 查看。适合长期跟踪同一批公司、竞品和主题，无独立 Key，需要初始化资料库并持续维护。 |
 | `cua-computer` | 关闭 | 在配对的桌面节点上执行受权限控制的计算机操作。适合必须使用原生桌面应用的任务，需要兼容驱动和系统授权。 |
 | `imap` | 关闭 | 监听 IMAP 邮箱，用满足条件的来信触发隔离的 agent 会话。适合工单、询价等邮件触发流程，需要邮箱凭据及来源验证配置。 |
 
-在 `plugins.entries.<插件 ID>.enabled` 中可覆盖小贝默认值。升级时补齐缺失的开关和 Tokenjuice 试用范围，保留已有的显式设置。第三方服务的账号、Key 或权限仍需按各自接入说明配置。运行时的 Kimi 插件 ID 是 `kimi`，发行目录为 `kimi-coding`。
+在 `plugins.entries.<插件 ID>.enabled` 中可覆盖小贝默认值。升级时补齐缺失的开关，并清理 tokenjuice 退役的 `config.agentIds` 字段；该字段清理后若 config 为空则一并删除。保留用户显式设置的 enabled 开关，包括 false。第三方服务的账号、Key 或权限仍需按各自接入说明配置。运行时的 Kimi 插件 ID 是 `kimi`，发行目录为 `kimi-coding`。
 
 本版建议让 `memory-wiki` 保持关闭。日常偏好和工作记录继续由 `memory-core` 和工作区 Markdown 承担。等 OSBI 有跨周复用的信源、可复查的竞品结论和持续修订需求时，可以选一个 crew 试用。小贝的多 crew 场景建议先用按 agent 隔离的 vault。 [OpenClaw Memory Wiki 指南](https://docs.openclaw.ai/plugins/memory-wiki)
 

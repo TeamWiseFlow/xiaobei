@@ -15,7 +15,7 @@ def file_sha256(path):
 
 def probe_json(path, *options):
     proc = subprocess.run(['ffprobe', '-v', 'error', *options, '-of', 'json', str(path)],
-                          capture_output=True, text=True, timeout=300)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
     if proc.returncode:
         raise ValueError(proc.stderr[-2000:])
     return json.loads(proc.stdout)

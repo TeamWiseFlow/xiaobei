@@ -21,32 +21,8 @@ if ($env:XIAOBEI_GITHUB_PROXY) {
     Initialize-XiaobeiDownloadNetwork $Root $node
 }
 
-if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue) -or
-    -not (Get-Command ffprobe -ErrorAction SilentlyContinue)) {
-    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-        throw 'deck-render needs FFmpeg/FFprobe; install them or install Windows Package Manager (winget)'
-    }
-    Write-Host 'Installing FFmpeg/FFprobe with winget...'
-    & winget install --id Gyan.FFmpeg --exact --source winget --silent --accept-package-agreements --accept-source-agreements
-    if ($LASTEXITCODE -ne 0) { throw 'winget FFmpeg install failed' }
-    $env:PATH = @(
-        $env:PATH,
-        [Environment]::GetEnvironmentVariable('Path', 'User'),
-        [Environment]::GetEnvironmentVariable('Path', 'Machine'),
-        (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links')
-    ) -join ';'
-}
-foreach ($bin in @('ffmpeg', 'ffprobe')) {
-    if (-not (Get-Command $bin -ErrorAction SilentlyContinue)) { throw "deck-render needs $bin; reopen the terminal after winget install" }
-}
-
-# Windows uses the bundled Microsoft YaHei family; no Noto download is needed.
-foreach ($name in @('msyhl.ttc', 'msyh.ttc', 'msyhbd.ttc')) {
-    $fontFile = Join-Path $env:WINDIR "Fonts\$name"
-    if (-not (Test-Path $fontFile)) {
-        throw "deck-render needs Microsoft YaHei ($name); install the Windows Simplified Chinese font feature"
-    }
-}
+. (Join-Path $Root 'scripts\lib\windows-dependencies.ps1')
+Ensure-XiaobeiWindowsDependencies $Root $node -IncludeFonts
 
 $oldPath = $env:PATH
 $oldInstallCuda = $env:ONNXRUNTIME_NODE_INSTALL_CUDA

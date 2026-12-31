@@ -161,7 +161,7 @@ def ffprobe_duration(path: Path) -> float:
         result = subprocess.run(
             ["ffprobe", "-v", "quiet", "-print_format", "json",
              "-show_entries", "format=duration", str(path)],
-            capture_output=True, text=True, timeout=30, check=True,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=True,
         )
         info = json.loads(result.stdout)
         return float(info.get("format", {}).get("duration", 0) or 0)
@@ -218,7 +218,7 @@ def extract_last_frame(video_path: Path) -> Path:
     attempts: list[str] = []
     for label, cmd in strategies:
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         except subprocess.TimeoutExpired:
             attempts.append(f"[{label}] ffmpeg timed out after 60s")
             continue

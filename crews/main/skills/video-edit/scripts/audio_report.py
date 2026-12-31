@@ -142,7 +142,7 @@ def main():
         if any(not path.is_file() for path in paths):
             raise ValueError('音频测量需要本地媒体文件')
         sources = {path: sha256(path) for path in paths}
-        version = subprocess.check_output(['ffmpeg', '-version'], text=True, timeout=10).splitlines()[0]
+        version = subprocess.check_output(['ffmpeg', '-version'], text=True, encoding="utf-8", errors="replace", timeout=10).splitlines()[0]
         report = {'version': 1, 'ffmpeg': version, 'source': str(source),
                   'source_sha256': sources[source], 'stream': '0:a:0',
                   'time_origin': 'first_audio_timestamp', 'loudness': loudness(source),

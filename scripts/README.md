@@ -104,6 +104,25 @@ irm https://raw.atomgit.com/wiseflow/xiaobei/raw/master/scripts/install-atomgit.
 
 `XIAOBEI_GITHUB_PROXY` 是可选的 HTTPS URL 前缀，例如 `https://ghfast.top/`。不设置或设为空时保持原有下载线路；启用后将 GitHub 下载地址改写成 `https://ghfast.top/https://github.com/...`。可以更换代理站点，不能包含账号密码、查询参数或 fragment。
 
+| 手动选择 | 代理前缀 |
+|------|------|
+| 现有安装示例 | `https://ghfast.top/` |
+| 备选 | `https://gh-proxy.org/` |
+
+脚本不内置默认代理，也不自动在这些服务间切换。需要切换到备选时，在执行安装或升级命令的同一终端设置：
+
+```bash
+# macOS / Linux
+export XIAOBEI_GITHUB_PROXY="https://gh-proxy.org/"
+```
+
+```powershell
+# Windows PowerShell
+$env:XIAOBEI_GITHUB_PROXY="https://gh-proxy.org/"
+```
+
+`gh-proxy.org` 的 URL 格式与支持范围见[服务使用指南](https://gh-proxy.com/docs/github-accelerator)。2026-12-29 本机验证了其 Raw 文件和公开 GitHub API 小请求，均返回 HTTP 200；这不代表已完成 Release 大文件、断点续传或各地区网络验收。`.org` 后缀不代表服务经过认证或比 `.top` 更可靠；[注册局允许任何人注册 `.org`](https://pir.org/for-orgs/faq/)。下载失败时按[安装排障](../docs/install-troubleshooting.md#github-代理下载失败或切换备选)处理。
+
 | 入口 | 启用后的行为 |
 |------|------|
 | 四个 install 脚本 | GitHub release/raw/API 地址加前缀；AtomGit API、tarball/CDN 保持原线路 |
@@ -115,7 +134,7 @@ irm https://raw.atomgit.com/wiseflow/xiaobei/raw/master/scripts/install-atomgit.
 
 共享资源安装入口 `install-browser.mjs`、`install-skill-deps.mjs` 与 deck-render 安装器也识别该变量。现有 `PLAYWRIGHT_DOWNLOAD_HOST`、各浏览器专用下载地址、`MATRIX_SDK_CRYPTO_DOWNLOADS_BASE_URL` 等镜像设置继续生效。安装器将配置传给子进程，不写入 Gateway 配置或系统环境文件。新终端里首装、重跑或升级时需重新设置变量。
 
-部分代理（包含本次检查的 ghfast）不支持 GitHub API。推荐使用 AtomGit 查询最新版本；若选择 GitHub 安装线路，应额外指定 `XIAOBEI_TAG`。代理模式查询失败时安装器会提示处理，不会通过 gh CLI 自动绕回 GitHub 直连。最外层下载 GitHub 安装脚本的 `curl` / `irm` 发生在脚本运行前，需要调用者自行加前缀；上面的 AtomGit 命令无需处理这个问题。
+不同代理对 GitHub API 的支持可能不同。国内线路推荐使用 AtomGit 查询最新版本；若所用代理不能转发 GitHub API，选择 GitHub 安装线路时需额外指定 `XIAOBEI_TAG`。代理模式查询失败时安装器会提示处理，不会通过 gh CLI 自动绕回 GitHub 直连。最外层下载 GitHub 安装脚本的 `curl` / `irm` 发生在脚本运行前，需要调用者自行加前缀；上面的 AtomGit 命令无需处理这个问题。
 
 该功能需要使用包含 `browser/scripts/download-network.mjs` 的新 tarball；仅更新 bootstrap 脚本不能让旧发行包获得资源代理能力，启用变量时遇到旧包会明确报错。
 
@@ -157,7 +176,15 @@ bash scripts/update.sh --atomgit
 11. 首装末尾：自动出微信绑定二维码（已绑过则跳过），手机扫码确认即用
 12. 升级：使用目标版本迁移并校验配置、执行原生 Doctor，再刷 `daemon.env` 路径并重启 Gateway，保留工作区、账号与会话
 
+Windows 两个 PowerShell 入口在解压后、安装 Python/Node 技能依赖前检查 Git Bash、FFmpeg/FFprobe 和微软雅黑。缺少工具时先尝试 winget；winget 不存在、失败或安装后仍不可用时，从 npmmirror 下载固定版本的便携包，核验 SHA-256 后解压到程序目录的 `tools/git` / `tools/ffmpeg`，无需预装 winget。版本、地址和校验值见 `scripts/windows-dependencies.lock.json`；缓存复用 `XIAOBEI_CACHE_DIR` 或 `~/.xiaobei/cache`。Windows 原生安装使用 Git Bash，WSL 内安装使用 Linux 入口。
+
+Windows 首装和重跑会在原生配置校验前为缺少或空白的 `gateway.auth.token` 生成随机 token，保留已有 token、密钥引用及其他认证模式。`.env` / `daemon.env` 使用 UTF-8 无 BOM、CRLF 分行写入，并校验必要键与行数；重跑会刷新这些文件并补做 crew 配置，保留工作区用户正文。Git Bash 不可用或 crew 配置失败时中止，不报告安装成功。便携工具与 wrapper 路径还会写入 `tools.exec.pathPrepend`，供 Windows 服务中的 agent 执行技能时使用。
+
 > 目录职责：`~/xiaobei/` = 程序（引擎 + 模板 + 脚本 + 工具 + wrapper）；`~/.openclaw/` = 运行数据（openclaw.json + daemon.env + workspaces + logs）。升级只换 `~/xiaobei/`，用户数据不动。
+
+仓内 `bin/openclaw`、`bin/xiaobei-browser` 和 `bin/camoufox-cli` 按入口文件自身位置定位项目目录，优先使用项目自带的 `tools/node`，源码环境缺少该运行时时使用 PATH 中的 `node`。浏览器安装器生成的 shell / Windows `.cmd` 入口遵循相同规则，不写入安装机器的绝对路径；`setup-crew.sh` 只维护技能同步与技能 wrapper，不生成这些入口。迁移完整安装目录后，这些入口可继续定位程序文件；服务、配置和用户数据中的路径需按各自迁移流程处理。
+
+Windows 浏览器安装器同时生成 `xiaobei-browser.ps1` / `camoufox-cli.ps1`。在 PowerShell 中显式调用这些入口，参数通过 UTF-8 JSON stdin 进入同一 CLI，输出按 UTF-8 解码为 PowerShell 字符串；不要通过 `.cmd` 传含 `&` 的 URL、复杂 JavaScript 或用户正文。原生 `xiaobei_browser` 工具直接使用共享 client，不经过这些 shell 包装器。新入口需要完整新版安装包中的 adapter/helper，不能只更新远程安装入口或单个 `.cmd`。
 
 GitHub PR CI 检查 Linux/macOS 的便携 pnpm 离线启动、补丁应用、依赖安装、引擎构建、CLI 入口与技能依赖重复安装。发布 workflow 在上传 tarball 前对 Linux 包执行首装和重跑升级，检查用户配置、工作区文件、登录态文件和 API key 保留；冒烟跳过浏览器下载与微信扫码，服务托管及真实平台登录仍需实际环境验证。
 
@@ -171,7 +198,7 @@ GitHub PR CI 检查 Linux/macOS 的便携 pnpm 离线启动、补丁应用、依
 
 更新脚本在 `apply-addons.sh` 后调用同一个 deck-render 安装脚本，校验 npm 包、浏览器与字体。tarball 安装脚本的 `--skip-browser`（PowerShell 为 `XIAOBEI_SKIP_BROWSER=1`）会跳过 Chromium 下载与 Camoufox Firefox 下载，供 CI 冒烟使用；正常安装与更新会预装。
 
-Windows 缺少 FFmpeg/FFprobe 时安装器通过 winget 安装 `Gyan.FFmpeg`。Windows 版 deck-render 检查系统微软雅黑的 Light、Regular、Bold 字体文件，不联网下载 Noto；若系统缺少微软雅黑，应先启用 Windows 简体中文字体功能。
+Windows 独立运行 `install-deck-render.ps1` 也使用同一 FFmpeg/FFprobe 检查与便携包回退。Windows 版 deck-render 检查系统微软雅黑的 Light、Regular、Bold 字体文件，不联网下载 Noto；若系统缺少微软雅黑，应先启用 Windows 简体中文字体功能。
 
 ```bash
 ./scripts/update.sh              # fetch + apply addons + build + restart

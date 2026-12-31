@@ -70,7 +70,27 @@ export async function observeBudget(base, digest, headers, status) {
     state.observed_at = Date.now();
   });
 }
-export async function acquireBudget(base, digest, { maxWaitMs = 35000 } = {}) {
+// Bound repeated starts across CLI processes. Normal business traffic,
+// polling and an explicit restart after progress are not blocked.
+export function checkLoop(state, signal, now) {
+  const rules = {
+    dy_init: ['dy_starts', 5, 600000],
+    xhs_self: ['xhs_checks', 30, 300000],
+  };
+  if (signal === 'dy_progress') delete state.dy_starts;
+  if (signal === 'xhs_progress') delete state.xhs_checks;
+  if (!Object.hasOwn(rules, signal)) return;
+  const [field, limit, span] = rules[signal];
+  const times = (Array.isArray(state[field]) ? state[field] : [])
+    .filter(t => Number.isFinite(t) && t <= now && now - t < span);
+  if (times.length >= limit) {
+    throw Object.assign(Error('RELAY_LOOP_COOLDOWN'),
+      {retryAfterSeconds: Math.ceil((times[0] + span - now) / 1000)});
+  }
+  state[field] = [...times, now];
+}
+
+export async function acquireBudget(base, digest, { maxWaitMs = 35000, signal } = {}) {
   const file = location(base, digest), started = Date.now();
   let configured = process.env.RELAY_CLIENT_RPM === undefined ? 50 : Number(process.env.RELAY_CLIENT_RPM);
   if (!Number.isFinite(configured) || configured < 0 || configured > 6000) throw Error('INVALID_RELAY_CLIENT_RPM');
@@ -81,9 +101,11 @@ export async function acquireBudget(base, digest, { maxWaitMs = 35000 } = {}) {
       const rpm = configured === 0 ? 0 : Math.min(configured, learned ?? configured);
       const at = Math.max(now, Number(state.blocked_until) || 0, rpm ? Number(state.next_at) || 0 : 0);
       if (at - started > maxWaitMs) throw Object.assign(Error('RELAY_RATE_LIMITED'), { retryAfterSeconds: Math.ceil((at - now) / 1000) });
+      checkLoop(state, signal, now);
       if (rpm) state.next_at = at + Math.ceil(60000 / rpm);
       return at;
     });
+    signal = undefined; // A budget recheck is not a new request.
     await wait(Math.max(0, slot - Date.now()));
     const blocked = await locked(file, state => Number(state.blocked_until) || 0);
     if (blocked <= Date.now()) return;
@@ -95,12 +117,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   let input = ''; for await (const chunk of process.stdin) input += chunk;
   try {
     const args = JSON.parse(input);
-    if (args.action === 'acquire') await acquireBudget(args.base, args.digest);
+    if (args.action === 'acquire') await acquireBudget(args.base, args.digest, {signal: args.signal});
     else if (args.action === 'observe') await observeBudget(args.base, args.digest, args.headers, args.status);
     else throw Error('INVALID_BUDGET_ACTION');
     process.stdout.write(JSON.stringify({ ok: true }));
   } catch (error) {
-    process.stdout.write(JSON.stringify({ ok: false, error: error.message === 'RELAY_RATE_LIMITED' ? error.message : 'RELAY_BUDGET_UNAVAILABLE', retry_after_seconds: error.retryAfterSeconds }));
+    process.stdout.write(JSON.stringify({ ok: false, error: ['RELAY_RATE_LIMITED', 'RELAY_LOOP_COOLDOWN'].includes(error.message) ? error.message : 'RELAY_BUDGET_UNAVAILABLE', retry_after_seconds: error.retryAfterSeconds }));
     process.exitCode = 1;
   }
 }

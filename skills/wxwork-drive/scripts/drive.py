@@ -156,7 +156,7 @@ def post_multipart(url: str, ofb_key: str, fields: dict[str, str], file_path: st
     for k, v in fields.items():
         cmd += ["-F", f"{k}={v}"]
     cmd += ["-F", f"file=@{file_path}"]
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode != 0:
         die(f"curl 传输失败: {res.stderr}")
     try:

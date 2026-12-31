@@ -10,7 +10,7 @@
       "script": "scripts/install-runtime.mjs",
       "inputs": [
         "runtime-profile.json",
-        "assets/xiaobei-platform-backend-0.3.4.tgz"
+        "assets/xiaobei-platform-backend-0.3.6.tgz"
       ]
     }
   }

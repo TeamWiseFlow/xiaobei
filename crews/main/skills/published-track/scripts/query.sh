@@ -1,6 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Help must work before looking for the workspace database.
+for arg in "$@"; do
+  if [[ "$arg" == "--help" || "$arg" == "-h" ]]; then
+    cat <<'USAGE'
+用法: published-track query --platform PLATFORM [--id ID] [--limit N]
+       published-track query --unpublished
+       published-track query --platform PLATFORM --stale-days DAYS [--below N]
+
+--platform PLATFORM  平台名，例如 youtube
+--id ID              发布记录行 ID
+--limit N            返回条数
+--unpublished        查询没有发布记录的作品目录
+--stale-days DAYS    查询指定天数前发布的记录
+--below N            配合 --stale-days，按指标阈值筛选
+USAGE
+    exit 0
+  fi
+done
+
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 DB="$ROOT/db/published_track.db"
 

@@ -129,9 +129,11 @@ def create(args):
         if args.command == 'voice-design':
             volc_voice.build_payload(args)
     else:
+        import tts
         args.target_model = args.target_model or ('qwen-audio-3.0-tts-plus' if selected[3] == 'agent-plan' else MODELS[0])
         if args.target_model not in MODELS:
             raise ValueError('百炼只支持 Qwen-Audio 语音合成模型')
+        tts.validate_bailian_model(args.target_model, selected[3])
         body = payload(args, 'placeholder' if args.command == 'voice-clone' else None)
     if args.command == 'voice-clone':
         if args.audio.startswith(('https://', 'http://')):

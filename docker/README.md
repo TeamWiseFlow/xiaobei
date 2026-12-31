@@ -10,6 +10,8 @@
 `docker compose` 的 compose 文件和自动加载的 `.env` 都在 `docker/` 下，必须**在
 `docker/` 下**执行。下文每步会标出当前应在哪个目录。
 
+镜像只复制引擎、浏览器、插件、技能与安装所需文件，不再整仓复制。历史 CLI 实现已移出产品仓；浏览器统一使用 `browser/`，`camoufox-cli` 保留为兼容入口。
+
 ```bash
 # ─── 在仓库根执行 ───────────────────────────────────────────
 # 1. 本地构建镜像（openclaw 源码需先按 openclaw.version 锁定 commit 检出到仓根 openclaw/）
@@ -60,6 +62,7 @@ IMAGE=my-xiaobei:v1 docker compose up -d
 | crews workspace | main / content-producer / it-engineer / sales-cs 四套 crew 预初始化 |
 | camoufox-cli | wiseflow fork（反指纹浏览器 CLI）+ Firefox 二进制（~557MB） |
 | deck-render | 锁定 HyperFrames/GSAP/Playwright 包 + Chromium headless shell + Noto Sans CJK SC；构建时安装，运行层直接使用 |
+| YouTube 发布 | 复用 Xiaobei Browser 现有运行库与 YouTube 专属 profile；|
 | openclaw-weixin | 预装微信 channel 插件（首启扫码绑定） |
 | 显示栈 | Xvfb（虚拟显示）+ fluxbox（窗口管理）+ x11vnc + websockify + noVNC |
 
@@ -86,20 +89,11 @@ camoufox 有头模式跑在容器内 Xvfb 虚拟显示里。用户浏览器打�
 **端口默认只绑 Docker host 的 `127.0.0.1`**。远程访问应走 SSH 隧道或显式配置代理，
 不要直接把 6080 暴露到公网。
 
-## 微信容器配合（wx-mp-hunter posts-list）
+## 公众号链接读取
 
-`wx-mp-hunter` skill 的 `posts-list` 子命令依赖一个运行中的微信客户端容器，
-通过 `docker exec` 进微信容器读 SQLCipher 加密的消息库。
-
-**微信客户端容器不在本公开仓暴露**（知识产权风险），由有权限的用户自行另起
-compose override 引入。`docker-compose.yml` 已为这种场景预留接入点：
-
-- `xiaobei` 容器挂载宿主 `/var/run/docker.sock`（只读），用于 `docker exec` 进微信容器
-- 环境变量 `WX_BIZ_CONTAINER` / `WX_BIZ_USER_DIR` / `WX_BIZ_KEYS_FILE` 指向微信容器
-  （默认值与微信容器约定，用户自行 override）
-
-如果只用到 `wx-mp-hunter` 的 `fetch` / `homepage` 子命令（不依赖微信容器），
-则无需引入微信容器，`xiaobei` 容器可独立运行。
+`wx-mp-hunter` 只接受用户提供的文章、主页、专题页或合集链接。
+`fetch` 通过 HTTP 读取文章，`homepage` 通过 Camoufox 临时会话提取目录链接。
+仅有公众号名称时请用户补充链接，无需接入微信客户端或挂载宿主 Docker socket。
 
 ## 安全边界
 
@@ -108,5 +102,3 @@ compose override 引入。`docker-compose.yml` 已为这种场景预留接入点
 - Gateway 和 noVNC 在 Compose 中只映射到 `127.0.0.1`。**不要直接把 6080 暴露到公网**。
 - 当前 Camoufox sandbox 需要 `SYS_ADMIN` capability；只运行受信任的官方镜像，并保持
   Docker daemon 权限最小化。
-- `/var/run/docker.sock` 只读挂载——xiaobei 容器能 `docker exec` 进微信容器读消息库，
-  但无法修改宿主 docker 状态。若需更强隔离，可改用 docker-socket-proxy。

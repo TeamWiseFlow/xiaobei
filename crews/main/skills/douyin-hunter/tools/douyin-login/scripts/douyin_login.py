@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import io
 import json
 import os
@@ -138,6 +139,48 @@ def finish(result):
             for k in ("ticket", "ts_sign", "private_key", "dtrait_blob")
         ),
     }
+
+
+def poll_qr(timeout):
+    # Separate from the session mutex. Never hold that mutex while sleeping.
+    path = session().path
+    fd = os.open(str(path) + ".poll.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as stream:
+        try:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise DouyinRequestError("QR_POLL_IN_PROGRESS") from exc
+        state = session()
+        require_runtime(state)
+        qr = state.state.get("qr", {})
+        if not qr.get("token"):
+            raise ValueError("QR_SESSION_MISSING")
+        deadline = time.monotonic() + timeout
+        last_status = None
+        unchanged = 0
+        backoff = 5.2
+        while time.monotonic() < deadline:
+            try:
+                r = checked_flow("poll", {"token": qr["token"]})
+            except DouyinRequestError as exc:
+                if exc.code != "PASSPORT_STATUS_7":
+                    raise
+                time.sleep(min(backoff, max(0, deadline - time.monotonic())))
+                backoff = min(backoff * 2, 20)
+                continue
+            status = (r.get("data") or {}).get("status")
+            backoff = 5.2
+            unchanged = unchanged + 1 if status == last_status else 0
+            last_status = status
+            if status == "confirmed":
+                return finish(r)
+            if status == "expired":
+                raise ValueError("QR_EXPIRED")
+            # Slow down while waiting. A status transition restores fast polling.
+            delay = 5.2 if unchanged < 2 or status == "scanned" else min(12, 5.2 + 1.6 * (unchanged - 1))
+            time.sleep(min(delay, max(0, deadline - time.monotonic())))
+        require_runtime(session())
+        return {"ok": False, "error": "QR_WAIT_TIMEOUT", "qr_status": last_status}
 
 
 def main():
@@ -316,32 +359,7 @@ def main():
     if a.command == "poll":
         if not 1 <= a.timeout <= 300:
             raise ValueError("INVALID_LOGIN_TIMEOUT")
-        state = session()
-        require_runtime(state)
-        qr = state.state.get("qr", {})
-        if not qr.get("token"):
-            raise ValueError("QR_SESSION_MISSING")
-        deadline = time.monotonic() + a.timeout
-        last_status = None
-        backoff = 5.2
-        while time.monotonic() < deadline:
-            try:
-                r = checked_flow("poll", {"token": qr["token"]})
-            except DouyinRequestError as exc:
-                if exc.code != "PASSPORT_STATUS_7":
-                    raise
-                time.sleep(min(backoff, max(0, deadline - time.monotonic())))
-                backoff = min(backoff * 2, 20)
-                continue
-            status = (r.get("data") or {}).get("status")
-            last_status = status
-            if status == "confirmed":
-                return finish(r)
-            if status == "expired":
-                raise ValueError("QR_EXPIRED")
-            time.sleep(min(5.2, max(0, deadline - time.monotonic())))
-        require_runtime(session())
-        return {"ok": False, "error": "QR_WAIT_TIMEOUT", "qr_status": last_status}
+        return poll_qr(a.timeout)
     if a.command == "sms-send":
         phone = Path(a.phone_file).expanduser().read_text().strip()
         if not re.fullmatch(r"(?:\+86)?1\d{10}", phone):
@@ -378,6 +396,11 @@ if __name__ == "__main__":
             else "LOGIN_CLIENT_ERROR"
         )
         result = {"ok": False, "error": code}
+        if code == "QR_POLL_IN_PROGRESS":
+            result.update(message="已有进程在等待本次扫码，请等待原进程返回。")
+        if code == "RELAY_LOOP_COOLDOWN":
+            result.update(message="短时间内反复初始化登录，请停止自动重试并检查任务。",
+                          retry_after_seconds=(getattr(e, "relay_info", None) or {}).get("retry_after_seconds"))
         if code == "RUNTIME_EXPIRED":
             result.update(message="本次登录已超时，请重新登录。", next="restart")
         if isinstance(e, DouyinRequestError) and e.verification is not None:

@@ -1,4 +1,16 @@
 {
+  "hot_search": {
+    "profile": "web", "method": "GET", "path": "/aweme/v1/web/hot/search/list/",
+    "required": [], "defaults": {"detail_list": "1", "source": "6"}
+  },
+  "live_feed": {
+    "profile": "live", "method": "GET", "host": "live.douyin.com", "path": "/webcast/feed/",
+    "required": [], "defaults": {"channel": "channel_pc_web", "request_tag_from": "web", "need_map": "1", "liveid": "1", "is_draw": "1", "inner_from_drawer": "0", "custom_count": "20", "action": "load_more", "action_type": "loadmore", "enter_source": "web_homepage_hot_web_live_card", "source_key": "web_homepage_hot_web_live_card", "maxtime": "0"}
+  },
+  "live_partition": {
+    "profile": "live", "method": "GET", "host": "live.douyin.com", "path": "/webcast/web/partition/detail/room/v2/",
+    "required": ["partition", "partition_type"], "defaults": {"count": "15", "offset": "0", "req_from": "2"}
+  },
   "detail": {
     "profile": "web",
     "method": "GET",

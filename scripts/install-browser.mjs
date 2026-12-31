@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Shared source/tarball/Docker installer; invocation is an explicit deployment step.
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { configureInstallationNetwork } from "../browser/scripts/download-network.mjs";
 import { verifyBrowserInstallation } from "./lib/browser-installation.mjs";
+import { writeNodeCliLauncher } from "./lib/node-cli-launchers.mjs";
 
 const args = process.argv.slice(2);
 if (args.includes("--help")) {
@@ -58,34 +59,18 @@ if (build) run([npm, "run", "build"]);
 run([join(root, "scripts", "install-playwright.mjs"), "--root", root, ...(assets ? [] : ["--skip-browser"])]);
 if (!existsSync(join(browser, "dist", "client", "index.js")))
   throw new Error("Browser distribution has no built client");
-const bin = join(root, "bin");
-mkdirSync(bin, { recursive: true });
-const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
-for (const [name, entry] of [
-  ["xiaobei-browser", "cli.js"],
-  ["camoufox-cli", "compat/cli.js"],
-]) {
-  const script = join(browser, "dist", entry);
-  if (process.platform !== "win32") chmodSync(script, 0o755);
-  if (process.platform === "win32") {
-    writeFileSync(
-      join(bin, `${name}.cmd`),
-      `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`,
-    );
-  } else {
-    // Replace an old npm symlink itself, without truncating its target.
-    const { unlinkSync } = await import("node:fs");
-    try {
-      unlinkSync(join(bin, name));
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
-    writeFileSync(
-      join(bin, name),
-      `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(script)} "$@"\n`,
-      { mode: 0o755 },
-    );
+if (process.platform === "win32") {
+  for (const helper of ["scripts/invoke-cli.ps1", "scripts/python-cli.mjs"]) {
+    if (!existsSync(join(browser, helper)))
+      throw new Error("Browser distribution is missing its Windows CLI helper: " + helper);
   }
+}
+for (const [name, entry] of [
+  ["xiaobei-browser", "browser/dist/cli.js"],
+  ["camoufox-cli", "browser/dist/compat/cli.js"],
+]) {
+  if (process.platform !== "win32") chmodSync(join(root, entry), 0o755);
+  writeNodeCliLauncher(root, name, entry, { browserCompatibility: name === "camoufox-cli" });
 }
 if (global)
   run([npm, "install", "--global", "--ignore-scripts", "--no-audit", "--no-fund", browser]);

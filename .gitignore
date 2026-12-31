@@ -8,6 +8,7 @@ browser/data/*.xpi
 browser/data/*.mmdb.json
 
 # default ignore
+# 本地测试和夹具，仅本机保留，不入版本控制
 /test/
 /shelf/
 /workspace.xml

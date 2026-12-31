@@ -7,9 +7,12 @@ import { fileURLToPath } from "node:url"
 import { parseArgs, promisify } from "node:util"
 import { extractAudio } from "./audio_extractor.ts"
 import { transcribeAudio } from "./transcriber.ts"
+import { understandAudio } from "./audio_understanding.ts"
+import type { AudioAnalysisResult } from "./audio_understanding.ts"
+import { measureLoudness } from "./audio_loudness.ts"
 
 const execFileAsync = promisify(execFile)
-const HELP = "Usage: viral-chaser --video <local-video> [--audio <local-audio>] [--output-dir <directory>] [--no-frames]\n"
+const HELP = "Usage: viral-chaser --video <local-video> [--audio <local-audio>] [--output-dir <directory>] [--no-frames] [--no-audio-analysis]\n"
 
 export class AnalysisError extends Error {
   code: string
@@ -93,7 +96,7 @@ async function extractKeyFrames(video: string, directory: string, duration: numb
   return paths
 }
 
-export async function analyze(options: { video: string; audio?: string; outputDir?: string; noFrames?: boolean }) {
+export async function analyze(options: { video: string; audio?: string; outputDir?: string; noFrames?: boolean; noAudioAnalysis?: boolean }) {
   const video = localFile(options.video, "视频")
   const audioInput = options.audio ? localFile(options.audio, "音轨") : video
   const metadata = await probeVideo(video)
@@ -105,33 +108,50 @@ export async function analyze(options: { video: string; audio?: string; outputDi
   process.stderr.write("[analyzer] 提取本地音频...\n")
   const audio = await extractAudio(audioInput, directory)
   process.stderr.write("[analyzer] 转写...\n")
-  let transcript: Awaited<ReturnType<typeof transcribeAudio>>
+  let transcript: Awaited<ReturnType<typeof transcribeAudio>> = { text: "", segments: [], estimated: false }
+  let transcriptionError: AnalysisError | undefined
   try {
     transcript = await transcribeAudio(audio.audioPath, audio.durationSeconds)
   } catch (error) {
     const message = (error as Error).message
     const missingCredentials = /凭[证据].*未配置/.test(message)
-    throw new AnalysisError(missingCredentials ? "ASR_NOT_CONFIGURED" : "ASR_FAILED",
-                            message, missingCredentials ? 2 : 1)
+    transcriptionError = new AnalysisError(missingCredentials ? "ASR_NOT_CONFIGURED" : "ASR_FAILED",
+                                           message, missingCredentials ? 2 : 1)
   }
+  const audioAnalysis: AudioAnalysisResult = options.noAudioAnalysis
+    ? { status: "skipped" as const, reason: "DISABLED" }
+    : await understandAudio(audioInput, directory)
+  if (transcriptionError && audioAnalysis.status !== "ok") throw transcriptionError
+  const loudnessSource = audioAnalysis.audioPath || audio.audioPath
+  const loudness = await measureLoudness(loudnessSource, transcript.segments)
+  if (loudness.status === "failed") warnings.push("LOUDNESS_FAILED")
   const timestamps = options.noFrames ? [] : keyFrameTimestamps(metadata.durationSeconds, transcript.segments)
   const frames = options.noFrames ? [] : await extractKeyFrames(video, directory, metadata.durationSeconds, transcript.segments)
   const warnings: string[] = []
+  if (transcriptionError) warnings.push(transcriptionError.code)
+  if (audioAnalysis.status === "failed") warnings.push("AUDIO_UNDERSTANDING_FAILED")
+  if (audioAnalysis.status === "skipped" && audioAnalysis.reason !== "DISABLED") warnings.push("AUDIO_UNDERSTANDING_NOT_CONFIGURED")
+  if (audioAnalysis.truncated) warnings.push("AUDIO_UNDERSTANDING_PARTIAL")
   const truncated = metadata.durationSeconds > audio.durationSeconds + 0.1
   if (truncated) warnings.push("TRANSCRIPT_PARTIAL")
   if (frames.length < timestamps.length) warnings.push("KEY_FRAMES_PARTIAL")
   return {
     ok: true, kind: "video", metadata,
-    transcript: { ...transcript, durationSeconds: audio.durationSeconds, truncated },
+    transcript: { ...transcript, available: !transcriptionError, durationSeconds: audio.durationSeconds, truncated,
+      ...(transcriptionError ? { error: transcriptionError.message } : {}) },
+    audioAnalysis,
+    loudness,
     frames, warnings,
-    localPaths: { video, audio: audio.audioPath, tmpDir: directory },
+    localPaths: { video, audio: audio.audioPath, tmpDir: directory,
+      ...(audioAnalysis.file ? { audioAnalysis: audioAnalysis.file } : {}),
+      ...(audioAnalysis.audioPath ? { soundtrack: audioAnalysis.audioPath } : {}) },
   }
 }
 
 async function main() {
   const { values } = parseArgs({ options: {
     video: { type: "string" }, audio: { type: "string" }, "output-dir": { type: "string" },
-    "no-frames": { type: "boolean" }, help: { type: "boolean", short: "h" },
+    "no-frames": { type: "boolean" }, "no-audio-analysis": { type: "boolean" }, help: { type: "boolean", short: "h" },
   } })
   if (values.help) {
     process.stdout.write(HELP)
@@ -139,7 +159,7 @@ async function main() {
   }
   if (!values.video) throw new AnalysisError("VIDEO_REQUIRED", HELP.trim())
   const result = await analyze({ video: values.video, audio: values.audio,
-    outputDir: values["output-dir"], noFrames: values["no-frames"] })
+    outputDir: values["output-dir"], noFrames: values["no-frames"], noAudioAnalysis: values["no-audio-analysis"] })
   process.stdout.write(JSON.stringify(result, null, 2) + "\n")
 }
 

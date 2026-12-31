@@ -301,7 +301,11 @@ class PcDeviceProfile:
     def _sync_release_for_web_build(self) -> None:
         if self._release_web_build == self.web_build:
             return
-        self.release.update(compute('pc', 'release', {'web_build': self.web_build}))
+        current = REFERENCE_PROFILE['release']
+        if self.web_build == current.get('webBuild'):
+            self.release.update(current)
+        else:
+            self.release.update(compute('pc', 'release', {'web_build': self.web_build}))
         self._release_web_build = self.web_build
 
     @property

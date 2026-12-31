@@ -5,7 +5,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
-import { applyBundledPluginDefaults } from "./openclaw-plugins.mjs";
+import { applyBundledPluginDefaults, removeRetiredTokenjuiceScope } from "./openclaw-plugins.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 let write = false;
@@ -47,10 +47,13 @@ for (const name of names) {
   if (migrate) break;
 }
 if (!migrate) throw new Error("This OpenClaw build has no compatible Doctor migration entry");
-const result = migrate(raw, {});
+// Doctor can validate plugin schemas during migration; retire our old field first.
+const prepared = structuredClone(raw);
+removeRetiredTokenjuiceScope(prepared);
+const result = migrate(prepared, {});
 if (result.partiallyValid)
   throw new Error("Doctor migration found remaining validation errors; config was not changed");
-const candidate = structuredClone(result.sourceConfig ?? result.config ?? raw);
+const candidate = structuredClone(result.sourceConfig ?? result.config ?? prepared);
 const template = JSON.parse(fs.readFileSync(path.join(root, "config-templates/openclaw.json"), "utf8"));
 applyBundledPluginDefaults(candidate, template);
 // xiaobei owns the pinned engine upgrade. Native discovery fetches the upstream

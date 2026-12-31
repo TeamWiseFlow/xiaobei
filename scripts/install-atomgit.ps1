@@ -13,7 +13,7 @@
 #     $env:XIAOBEI_SKIP_BROWSER=1 skip camoufox-cli browser binary (smoke/CI)
 #     $env:XIAOBEI_NO_PROMPT   =1 skip all interactive prompts (CI/automation)
 #
-# Usage (PowerShell, requires Git Bash or WSL):
+# Usage (PowerShell; missing Git Bash/FFmpeg are installed automatically):
 #   irm https://raw.atomgit.com/wiseflow/xiaobei/raw/master/scripts/install-atomgit.ps1 | iex
 #   # or locally:
 #   powershell -ExecutionPolicy Bypass -File install-atomgit.ps1
@@ -32,8 +32,7 @@
 #   3. portable node + pnpm install --prod --frozen-lockfile (under openclaw\)
 #   4. Install the pinned xiaobei Python runtime and shared venv dependencies
 #   5. Place config-templates\openclaw.json -> $OPENCLAW_HOME\openclaw.json + prefill WeChat binding
-#   6. setup-crew.sh (requires bash: Git Bash or WSL; if absent, warn and skip; user can run it
-#      manually later)
+#   6. setup-crew.sh (requires working Git Bash; crew setup failure aborts installation)
 #   7. camoufox-cli: .cmd shim + camoufox-cli install downloads Firefox
 #   8. openclaw-weixin plugin: openclaw plugins install ... --pin (npmmirror)
 #      idempotency by VERSION: skip only when installed == pin; --force upgrade otherwise
@@ -79,6 +78,26 @@ function Write-Stage([string]$msg) { Write-Host "`n=== $msg ===" -ForegroundColo
 function Write-Ok([string]$msg)    { Write-Host "  [OK] $msg" -ForegroundColor Green }
 function Write-Warn([string]$msg)  { Write-Host "  [!]  $msg" -ForegroundColor Yellow }
 function Write-Err([string]$msg)   { Write-Host "  [X]  $msg" -ForegroundColor Red }
+
+# Keep every filtered collection as an array under Windows PowerShell 5.1.
+# Validate the persisted CRLF/no-BOM file before proceeding to service installation.
+function Write-EnvFile([string]$path, [string[]]$lines, [string[]]$requiredKeys = @()) {
+    $entries = @($lines | Where-Object { $_ })
+    if (@($entries | Where-Object { $_ -match "[\r\n]" }).Count -gt 0) {
+        throw "Environment values must fit on one line: $path"
+    }
+    $body = $entries -join "`r`n"
+    if ($body) { $body += "`r`n" }
+    [IO.File]::WriteAllText($path, $body, (New-Object System.Text.UTF8Encoding($false)))
+    $written = @([IO.File]::ReadAllLines($path))
+    if ($written.Count -ne $entries.Count) { throw "Environment file line count mismatch: $path" }
+    foreach ($key in $requiredKeys) {
+        $pattern = '^' + [regex]::Escape($key) + '=.+$'
+        if (@($written | Where-Object { $_ -match $pattern }).Count -ne 1) {
+            throw "Environment file requires exactly one $key line: $path"
+        }
+    }
+}
 
 # Run a native command and echo stdout+stderr line by line. pip/npm/camoufox-cli/openclaw normally
 # write progress and warnings to stderr, and the $ErrorActionPreference="Stop" at the top of this
@@ -322,6 +341,8 @@ function Install-PythonDeps {
 function Configure-PythonRuntime {
     & $NodeExe (Join-Path $Root 'scripts\python-runtime.mjs') configure --root $Root --config (Join-Path $OpenclawHome 'openclaw.json')
     if ($LASTEXITCODE -ne 0) { throw "managed Python exec configuration failed (exit $LASTEXITCODE)" }
+    & $NodeExe (Join-Path $Root 'scripts\configure-windows-exec.mjs') $Root (Join-Path $OpenclawHome 'openclaw.json')
+    if ($LASTEXITCODE -ne 0) { throw "Windows exec path configuration failed" }
 }
 
 # --- 6. Place config template (mirrors install.sh place_config_template) ---
@@ -336,7 +357,7 @@ function Place-Config {
     New-Item -ItemType Directory -Force -Path $OpenclawHome | Out-Null
     $cfg = Join-Path $OpenclawHome "openclaw.json"
     $tmpl = Join-Path $Root "config-templates\openclaw.json"
-    if (-not (Test-Path $tmpl)) { Write-Err "config template missing: $tmpl (tarball corrupted?)"; return }
+    if (-not (Test-Path $tmpl)) { throw "config template missing: $tmpl (tarball corrupted?)" }
 
     $needPlace = $false; $reason = ""
     if (-not (Test-Path $cfg)) { $needPlace = $true; $reason = "not present" }
@@ -375,6 +396,10 @@ function Place-Config {
         Write-Ok "resolved XIAOBEI_HOME refs -> $rootFwd"
     }
 
+    # Generate a missing token before plugin validation, Doctor or daemon installation.
+    & $NodeExe (Join-Path $Root 'scripts\initialize-gateway-token.mjs') $cfg
+    if ($LASTEXITCODE -ne 0) { throw "Gateway token initialization failed" }
+
     # Fill only missing logging fields on both fresh installs and updates. Use the bundled Node
     # to preserve arbitrary JSON values and nesting; stdin avoids PS 5.1 native quote rewriting.
     $syncLogging = @'
@@ -397,46 +422,17 @@ if (changed) fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n'
 }
 
 # --- 7. setup-crew (requires bash) ---
-# Find a genuinely usable bash: prefer Git Bash (it handles C:/ style paths well); the bash on PATH
-# might be C:\Windows\system32\bash.exe (the WSL launcher) which errors out immediately when no distro
-# is installed, and WSL bash does not convert Windows path arguments either, so neither can be used
-# directly. Each candidate is actually tested with `bash -c echo` before being accepted.
+# All crew setup and skill shims use the same verified Git Bash; WSL is not MSYS.
 function Find-WorkingBash {
-    $candidates = @()
-    $git = Get-Command git -ErrorAction SilentlyContinue
-    if ($git) {
-        $gitRoot = Split-Path (Split-Path $git.Source)
-        $candidates += (Join-Path $gitRoot "bin\bash.exe")
-        $candidates += (Join-Path $gitRoot "usr\bin\bash.exe")
-    }
-    $candidates += "$env:ProgramFiles\Git\bin\bash.exe"
-    $candidates += "${env:ProgramFiles(x86)}\Git\bin\bash.exe"
-    $inPath = Get-Command bash -ErrorAction SilentlyContinue
-    # The system32 WSL launcher goes last (only used as a fallback when it is available and no Git
-    # Bash exists).
-    if ($inPath) { $candidates += $inPath.Source }
-    foreach ($b in $candidates) {
-        if ($b -and (Test-Path $b)) {
-            $out = Capture-Streamed { & $b -c "echo __bash_ok__" }
-            if ($out -match "__bash_ok__") { return $b }
-        }
-    }
-    return $null
+    return (Find-XiaobeiWindowsBash $Root)
 }
 
 function Run-SetupCrew {
     Write-Stage "Setting up crew templates (needs bash)"
     $sh = Join-Path $Root "scripts\setup-crew.sh"
-    if (-not (Test-Path $sh)) { Write-Warn "setup-crew.sh is not inside the tarball, skipping"; return }
+    if (-not (Test-Path $sh)) { throw "setup-crew.sh is missing from the tarball" }
     $bashExe = Find-WorkingBash
-    if (-not $bashExe) {
-        Write-Warn "no usable bash found (setup-crew.sh is a bash script; note system32\bash.exe is the WSL launcher and is unusable without a distro installed)"
-        Write-Host "    Please install Git Bash (https://git-scm.com) or a WSL distro, then run manually:"
-        Write-Host "      set OPENCLAW_HOME=$OpenclawHome"
-        Write-Host "      set XIAOBEI_BIN_DIR=$(Join-Path $Root 'bin')"
-        Write-Host "      bash `"$sh`""
-        return
-    }
+    if (-not $bashExe) { throw "A working Git Bash is required; crew setup cannot be skipped" }
     Write-Host "  bash: $bashExe"
     # bash does not understand backslashes (it would treat them as escapes), so we pass forward-slash
     # paths to setup-crew.sh.
@@ -459,15 +455,16 @@ function Run-SetupCrew {
     # re-runs copy over stale copies). MSYS=winsymlinks:nativestrict makes `ln -s` create real NTFS
     # symlinks (requires Developer Mode on Win10+, or admin). Falls back to copies if neither is
     # available, which is the previous behavior (no regression).
+    $previousMsys = $env:MSYS
     $env:MSYS = "winsymlinks:nativestrict"
-    Invoke-Streamed { & $bashExe ($sh -replace '\\', '/') }
-    # After setup-crew.sh finishes, clear OPENCLAW_HOME so subsequent install phases (gateway/daemon)
-    # do not inherit this value - the engine would treat OPENCLAW_HOME as a homedir and append
-    # /.openclaw, producing a nested layer.
-    Remove-Item Env:OPENCLAW_HOME -ErrorAction SilentlyContinue
-    Remove-Item Env:MSYS -ErrorAction SilentlyContinue
-    if ($LASTEXITCODE -ne 0) { Write-Warn "setup-crew.sh exited non-zero (you can manually re-run with --force later to fix)" }
-    else { Write-Ok "crew templates set up" }
+    try {
+        Invoke-Streamed { & $bashExe ($sh -replace '\\', '/') }
+        if ($LASTEXITCODE -ne 0) { throw "setup-crew.sh failed (exit $LASTEXITCODE); installation is incomplete" }
+    } finally {
+        Remove-Item Env:OPENCLAW_HOME -ErrorAction SilentlyContinue
+        $env:MSYS = $previousMsys
+    }
+    Write-Ok "crew templates set up"
 }
 
 # --- 7c. Sync global skills -> ~/.openclaw/skills ---
@@ -523,19 +520,8 @@ function Expose-SkillWrappers {
     $binDir = Join-Path $OpenclawHome "bin"
     New-Item -ItemType Directory -Force -Path $binDir | Out-Null
 
-    # The bundled bash shipped in the tarball (Git Bash fallback handled below).
-    $bashExe = $false
-    $bashCandidates = @(
-        (Join-Path $Root "tools\git\bin\bash.exe"),
-        "C:\Program Files\Git\bin\bash.exe",
-        "C:\Program Files\Git\usr\bin\bash.exe"
-    )
-    foreach ($c in $bashCandidates) { if (Test-Path $c) { $bashExe = $c; break } }
-    if (-not $bashExe) { $bashExe = (Get-Command bash.exe -ErrorAction SilentlyContinue).Source }
-    if (-not $bashExe) {
-        Write-Warn "no bash found; cannot expose skill wrappers as .cmd shims"
-        return
-    }
+    $bashExe = Find-WorkingBash
+    if (-not $bashExe) { throw "A working Git Bash is required to expose skill wrappers" }
 
     $exposed = 0
     $skillsRoots = @((Join-Path $Root "skills"))
@@ -729,10 +715,9 @@ function Repair-GatewayCmd {
 # Reason: the Linux systemd EnvironmentFile= loader has a history of choking on business vars that
 # contain special chars (PATH with semicolons, AWK_API_KEY with hyphens), so business vars were moved
 # to .env and systemd only loads the stable fixed values. Windows does not use systemd and
-# gateway.cmd's `call daemon.env` does not have this pitfall, but we keep the same division for
-# consistency.
-function Install-GatewayAndEnv {
-    Write-Stage "Configuring API key and gateway"
+# daemon.env is kept as a KEY=value snapshot; agent tool paths also go into tools.exec.pathPrepend.
+function Write-GatewayEnv([string]$awkKey = $env:AWK_API_KEY) {
+    Write-Stage "Writing gateway environment"
     New-Item -ItemType Directory -Force -Path $OpenclawHome | Out-Null
     $dotEnv    = Join-Path $OpenclawHome ".env"
     $daemonEnv = Join-Path $OpenclawHome "daemon.env"
@@ -757,18 +742,15 @@ function Install-GatewayAndEnv {
         } catch { Write-Warn "failed to clear OPENCLAW_HOME, please delete manually: [Environment]::SetEnvironmentVariable('OPENCLAW_HOME', `$null, 'User')" }
     }
 
-    # --- Interactive AWK_API_KEY prompt ---
-    $awkKey = $env:AWK_API_KEY
-    if (-not $script:NoPrompt -and -not $awkKey) {
-        $awkKey = Read-Host "Enter AWK_API_KEY (Aliyun Bailian API key)"
-    }
-
     # --- Write .env (business vars, export format for bash/sh source, read by the bare CLI) ---
     # Idempotent: strip old lines with the same key first, then append. AWK_API_KEY is a secret, so
     # it is wrapped in single quotes with any embedded single quote escaped as '\''.
+    # @(...) forces an array even when Where-Object filters everything (returns $null);
+    # Write-EnvFile joins with CRLF and writes UTF-8 no BOM (Set-Content UTF8 adds BOM,
+    # which can break environment file readers).
     $exportLines = @()
-    if (Test-Path $dotEnv) { $exportLines = Get-Content $dotEnv }
-    $exportLines = $exportLines | Where-Object { $_ -notmatch "^export AWK_API_KEY=" -and $_ -notmatch "^export XIAOBEI_HOME=" -and $_ -notmatch "^export OPENCLAW_STATE_DIR=" }
+    if (Test-Path $dotEnv) { $exportLines = @([IO.File]::ReadAllLines($dotEnv)) }
+    $exportLines = @($exportLines | Where-Object { ( -not $awkKey -or $_ -notmatch "^export AWK_API_KEY=" ) -and $_ -notmatch "^export XIAOBEI_HOME=" -and $_ -notmatch "^export OPENCLAW_STATE_DIR=" })
     if ($awkKey) {
         $awkEsc = $awkKey -replace "'", "'\''"
         $exportLines += "export AWK_API_KEY='$awkEsc'"
@@ -777,39 +759,47 @@ function Install-GatewayAndEnv {
     $exportLines += "export XIAOBEI_HOME='$rootEsc'"
     $homeEsc = $OpenclawHome -replace "'", "'\''"
     $exportLines += "export OPENCLAW_STATE_DIR='$homeEsc'"
-    # Write with UTF-8 NO BOM + explicit CRLF line breaks (mirrors install.ps1's Write-EnvFile).
-    # Set-Content -Value $array on Windows PowerShell 5.1 can collapse an array built via
-    # += from Get-Content into a single line (observed: all export* statements concatenated
-    # with no separator), and -Encoding UTF8 emits a BOM that `source`/bash choke on.
-    $dotEnvContent = (($exportLines | Where-Object { $_ }) -join "`r`n") + "`r`n"
-    [System.IO.File]::WriteAllText($dotEnv, $dotEnvContent, (New-Object System.Text.UTF8Encoding($false)))
+    $requiredExports = @("export XIAOBEI_HOME", "export OPENCLAW_STATE_DIR")
+    if ($awkKey) { $requiredExports += "export AWK_API_KEY" }
+    Write-EnvFile $dotEnv $exportLines $requiredExports
     Write-Ok ".env written (business vars, used by the bare CLI)"
 
-    # --- Write daemon.env (used by the gateway service, KEY=value format for gateway.cmd to call) ---
+    # --- Write daemon.env (KEY=value environment snapshot) ---
     # Holds only 3 fixed values + OPENCLAW_STATE_DIR (the gateway subprocess needs the state dir to
     # disambiguate the nested layer).
     $daemonLines = @()
-    if (Test-Path $daemonEnv) { $daemonLines = Get-Content $daemonEnv }
-    $daemonLines = $daemonLines | Where-Object { $_ -notmatch "^OPENCLAW_BROWSER_TIMEOUT_MS=" -and $_ -notmatch "^OPENCLAW_DISABLE_BONJOUR=" -and $_ -notmatch "^PATH=" -and $_ -notmatch "^OPENCLAW_STATE_DIR=" }
+    if (Test-Path $daemonEnv) { $daemonLines = @([IO.File]::ReadAllLines($daemonEnv)) }
+    $daemonLines = @($daemonLines | Where-Object { $_ -notmatch "^OPENCLAW_BROWSER_TIMEOUT_MS=" -and $_ -notmatch "^OPENCLAW_DISABLE_BONJOUR=" -and $_ -notmatch "^PATH=" -and $_ -notmatch "^OPENCLAW_STATE_DIR=" })
     $daemonLines += "OPENCLAW_BROWSER_TIMEOUT_MS=90000"
     $daemonLines += "OPENCLAW_DISABLE_BONJOUR=true"
     $daemonLines += "OPENCLAW_STATE_DIR=$OpenclawHome"
     # program bin（$Root\bin，openclaw 启动器）+ wrapper bin（~\.openclaw\bin，skill 软链）+
-    # node bin。gateway.cmd 不 source 用户 PATH，agent exec 调裸技能名靠此 PATH 解析软链。
+    # Include owned runtimes and wrapper directories in the environment snapshot.
     $pathLine = "PATH=$(Join-Path $Root 'tools\python\Scripts');$(Join-Path $Root 'bin');$(Join-Path $OpenclawHome 'bin');$(Split-Path $NodeExe);$env:PATH"
     $daemonLines += $pathLine
-    # Write with UTF-8 NO BOM + explicit CRLF line breaks (same Set-Content array-collapse + BOM
-    # issue as .env above; gateway.cmd's `call daemon.env` needs clean KEY=value lines).
-    $daemonEnvContent = (($daemonLines | Where-Object { $_ }) -join "`r`n") + "`r`n"
-    [System.IO.File]::WriteAllText($daemonEnv, $daemonEnvContent, (New-Object System.Text.UTF8Encoding($false)))
-    Write-Ok "daemon.env written (used by the gateway service, 3 fixed values + PATH + OPENCLAW_STATE_DIR)"
+    Write-EnvFile $daemonEnv $daemonLines @("OPENCLAW_BROWSER_TIMEOUT_MS", "OPENCLAW_DISABLE_BONJOUR", "OPENCLAW_STATE_DIR", "PATH")
+    Write-Ok "daemon.env written (used by the gateway service, fixed values + PATH + OPENCLAW_STATE_DIR)"
 
     # Load the .env business vars into the current install shell so that subsequent daemon install /
     # gateway restart / channels login config validation can resolve AWK_API_KEY / XIAOBEI_HOME (the
     # bare CLI would normally `. .env`, and the install shell needs them too).
     if ($awkKey) { $env:AWK_API_KEY = $awkKey }
+    $env:OPENCLAW_BROWSER_TIMEOUT_MS = "90000"
+    $env:OPENCLAW_DISABLE_BONJOUR = "true"
     $env:XIAOBEI_HOME = $Root
     $env:OPENCLAW_STATE_DIR = $OpenclawHome
+
+}
+
+function Install-GatewayAndEnv {
+    Write-Stage "Configuring API key and gateway"
+    # --- Interactive AWK_API_KEY prompt ---
+    $awkKey = $env:AWK_API_KEY
+    if (-not $script:NoPrompt -and -not $awkKey) {
+        $awkKey = Read-Host "Enter AWK_API_KEY (Aliyun Bailian API key)"
+    }
+
+    Write-GatewayEnv $awkKey
 
     # setx the user env var (so new terminals / gateway subprocesses inherit AWK_API_KEY)
     if ($awkKey) {
@@ -915,6 +905,16 @@ function Main {
         Initialize-XiaobeiDownloadNetwork $Root $NodeExe
     }
 
+    Write-Stage "Checking Windows prerequisites (Git Bash, FFmpeg/FFprobe, fonts)"
+    foreach ($helper in @('scripts\lib\windows-dependencies.ps1', 'scripts\windows-dependencies.lock.json',
+        'scripts\download-windows-dependency.mjs', 'scripts\initialize-gateway-token.mjs', 'scripts\configure-windows-exec.mjs')) {
+        if (-not (Test-Path (Join-Path $Root $helper))) {
+            throw "This installer needs a newer tarball containing $helper; update XIAOBEI_TAG/XIAOBEI_TARBALL or clear the old release cache."
+        }
+    }
+    . (Join-Path $Root 'scripts\lib\windows-dependencies.ps1')
+    Ensure-XiaobeiWindowsDependencies $Root $NodeExe -IncludeGit -IncludeFonts
+
     Install-PythonDeps
     Install-Deps
     Write-Stage "Installing per-skill Node.js dependencies"
@@ -931,36 +931,33 @@ function Main {
     if ($LASTEXITCODE -ne 0) { throw "deck-render runtime install failed" }
     $env:PATH = @($env:PATH, [Environment]::GetEnvironmentVariable('Path', 'User'),
         [Environment]::GetEnvironmentVariable('Path', 'Machine')) -join ';'
+    # Native plugin installation validates existing config before installing.
+    $existingConfig = Join-Path $OpenclawHome "openclaw.json"
+    if (Test-Path $existingConfig) {
+        & $NodeExe (Join-Path $Root 'scripts\initialize-gateway-token.mjs') $existingConfig
+        if ($LASTEXITCODE -ne 0) { throw "Gateway token initialization failed" }
+        & $NodeExe (Join-Path $Root "scripts\migrate-openclaw-config.mjs") --config $existingConfig --write
+        if ($LASTEXITCODE -ne 0) { throw "Pre-install configuration migration failed" }
+    }
     Install-WeixinPlugin
+    Place-Config
+    Configure-PythonRuntime
 
     if ($isUpdate) {
-        # The update route also self-heals the config (mirrors install.sh: if openclaw.json was
-        # minimized, repair it with the template).
-        Place-Config
-        Configure-PythonRuntime
         $finalizeArgs = @((Join-Path $Root "scripts\finalize-openclaw-upgrade.mjs"), "--root", $Root, "--config", (Join-Path $OpenclawHome "openclaw.json"), "--skip-crew")
         if ($isUpdate) { $finalizeArgs += "--stop-gateway" }
         & $NodeExe @finalizeArgs
         if ($LASTEXITCODE -ne 0) { throw "OpenClaw configuration finalization failed" }
-        Write-Stage "Refreshing gateway env and restarting"
-        $envFile = Join-Path $OpenclawHome "daemon.env"
-        if (Test-Path $envFile) {
-            $lines = Get-Content $envFile
-            $lines = @($lines | Where-Object { $_ -notmatch "^(XIAOBEI_HOME|PATH)=" })
-            $lines += "PATH=$script:PythonBin;$env:PATH"
-            $lines += "XIAOBEI_HOME=$Root"
-            # WriteAllText no-BOM + CRLF（Set-Content -Encoding UTF8 会写 BOM，gateway.cmd call daemon.env 炸）
-            $envFileContent = (($lines | Where-Object { $_ }) -join "`r`n") + "`r`n"
-            [System.IO.File]::WriteAllText($envFile, $envFileContent, (New-Object System.Text.UTF8Encoding($false)))
-            Write-Ok "daemon.env XIAOBEI_HOME refreshed"
-        }
+        # Re-running also repairs installs whose earlier setup was skipped; user files are kept.
+        Run-SetupCrew
+        Sync-GlobalSkills
+        Expose-SkillWrappers
+        Write-GatewayEnv
         & $NodeExe (Join-Path $Root 'scripts\python-runtime.mjs') service-env --root $Root --env-file (Join-Path $OpenclawHome 'daemon.env')
         if ($LASTEXITCODE -ne 0) { throw "Python service environment update failed" }
         Repair-GatewayCmd
         Invoke-Streamed { & $ClawCmd gateway restart }
     } else {
-        Place-Config
-        Configure-PythonRuntime
         $finalizeArgs = @((Join-Path $Root "scripts\finalize-openclaw-upgrade.mjs"), "--root", $Root, "--config", (Join-Path $OpenclawHome "openclaw.json"), "--skip-crew")
         if ($isUpdate) { $finalizeArgs += "--stop-gateway" }
         & $NodeExe @finalizeArgs

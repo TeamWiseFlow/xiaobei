@@ -51,7 +51,7 @@ def main():
 
     save()
     try:
-        result = subprocess.run(command, cwd=project, stderr=subprocess.PIPE, text=True)
+        result = subprocess.run(command, cwd=project, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
         code, error = result.returncode, sanitise(result.stderr)
     except OSError as exc:
         code, error = 1, sanitise(str(exc))

@@ -16,7 +16,7 @@ from media_integrity import verify_track_copy
 
 
 def run(cmd):
-    result = subprocess.run([str(x) for x in cmd], capture_output=True, text=True, timeout=1200)
+    result = subprocess.run([str(x) for x in cmd], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1200)
     if result.returncode:
         raise ValueError(result.stderr[-4000:])
     return result.stdout

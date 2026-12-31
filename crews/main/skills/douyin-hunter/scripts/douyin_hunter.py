@@ -140,6 +140,7 @@ def main():
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("check")
     sub.add_parser("methods")
+    sub.add_parser("hot")
     for name in ("call", "collect"):
         s = sub.add_parser(name)
         s.add_argument("method", choices=READ_METHODS)
@@ -175,6 +176,9 @@ def main():
     s.add_argument("--fans", choices=("0_1k", "1k_1w", "1w_10w", "10w_100w", "100w_"))
     s.add_argument("--user-type", choices=("common", "enterprise", "personal"))
     a = p.parse_args()
+    if a.command == "hot":
+        from douyin_utils.discovery import hot_keywords
+        return hot_keywords()
     if a.command == "methods":
         return {"ok": True, "methods": READ_METHODS}
     if a.command == "check":

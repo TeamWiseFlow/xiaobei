@@ -1,6 +1,6 @@
 # 数据复盘 Workflow（douyin）
 
-**douyin 的所有数据复盘工作都走这个 workflow**——heartbeat 按量触发的 DNA 评估、用户临时发起的"看看数据 / 复盘一下 / 评估这个 DNA"，统一从这里进。复盘一律**根据数据针对 DNA 做**，没有单篇复盘；复盘过程调用跨平台技能 `content-calibrator`（评估引擎：触发规则、账号基线归一化、趋势计算、证据聚合、报告结构）。
+**douyin 的 DNA 定量表现评估走这个 workflow**，包括定时任务按量触发与用户临时发起的评估；调用 `content-calibrator` 完成触发检查、账号基线归一化、趋势计算与报告结构。用户只要求拆解样本、比较内容维度或整理 DNA 候选时，读取 `content-calibrator` 的[内容证据与分维度聚合](../../content-calibrator/references/content-evidence-clustering.md)，复用下方平台指标口径，不执行本 workflow 的触发、标记或 DNA 更新步骤。
 
 本 workflow 提供引擎没有的东西：**douyin 平台的归因方法**（指标语义、互动路径映射、DNA 维度回溯、平台混杂因素）。
 

@@ -87,6 +87,11 @@ def envelope(
                         sdk_version=sdk_version, refer=3, build_number=build_number,
                         device_id="0", device_platform="douyin_pc", version_code="360000",
                         auth_type=4, biz="douyin_web", access="web_sdk")
+    if command in (301, 2043):
+        result.auth_type = 1
+        result.inbox_type = 1 if command == 2043 else 0
+        result.headers.update(headers)
+        return result.SerializeToString() + (number(6, 0) if command == 301 else b'') + blob(8, blob(command, body))
     name = {609: "create_conversation_v2_body", 610: "get_conversation_info_list_v2_body",
             100: "send_message_body"}.get(command)
     if not name:

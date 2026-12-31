@@ -2,6 +2,7 @@ import type { ContentObject, MediaObject, OutboundMeta, OutboundTarget } from ".
 import { randomUUID } from "node:crypto";
 import { awadaRequest, type OperationReceipt } from "./api.js";
 import { withAwadaSubmissionLedger } from "./ledger.js";
+import { awadaSendContext, logAwadaSend } from "./send-diagnostics.js";
 
 /**
  * Outbound send — POST /api/v2/awada/outbound?lane=<lane> to the relay gateway.
@@ -20,6 +21,7 @@ export type GatewaySendParams = {
   /** event_id of the inbound event that triggered this reply (for correlation/tracing). */
   sourceEventId?: string;
   requestId?: string;
+  accountId?: string;
   beforeSend?: () => void | Promise<void>;
   signal?: AbortSignal;
 };
@@ -85,23 +87,52 @@ export async function postOutbound(
   params: GatewaySendParams,
 ): Promise<{ streamId: string; eventId: string }> {
   const { relayBaseUrl, awadaKey, lane, target, payload, sourceEventId } = params;
-  const meta = buildOutboundMeta(target, sourceEventId);
-  if (payload.length < 1 || payload.length > 100)
-    throw new Error("Awada payload must contain 1–100 objects");
   const credentials = { relayBaseUrl, awadaKey, lane };
   const requestId = params.requestId ?? randomUUID();
-  const body = { payload, meta, request_id: requestId };
-  const receipt = await withAwadaSubmissionLedger(credentials, requestId, body, async () => {
-    await params.beforeSend?.();
-    params.signal?.throwIfAborted();
-    return awadaRequest<OperationReceipt>(credentials, "/outbound", {
-      body,
-      signal: params.signal,
-    });
+  const diagnostic = awadaSendContext(credentials, {
+    requestId,
+    inboundEventId: sourceEventId,
+    accountId: params.accountId,
   });
-  if (!receipt.eventId || !receipt.streamId)
-    throw new Error("Awada returned an invalid enqueue receipt");
-  return receipt;
+  const started = performance.now();
+  let stage = "outbound_prepare";
+  try {
+    const meta = buildOutboundMeta(target, sourceEventId);
+    if (payload.length < 1 || payload.length > 100)
+      throw new Error("Awada payload must contain 1–100 objects");
+    const body = { payload, meta, request_id: requestId };
+    stage = "submission";
+    const receipt = await withAwadaSubmissionLedger(
+      credentials,
+      requestId,
+      body,
+      async () => {
+        stage = "before_send";
+        await params.beforeSend?.();
+        stage = "abort_check";
+        params.signal?.throwIfAborted();
+        stage = "http_submit";
+        return awadaRequest<OperationReceipt>(credentials, "/outbound", {
+          body,
+          signal: params.signal,
+          diagnostic,
+        });
+      },
+      undefined,
+      diagnostic,
+    );
+    stage = "receipt_validation";
+    if (!receipt.eventId || !receipt.streamId)
+      throw new Error("Awada returned an invalid enqueue receipt");
+    return receipt;
+  } catch (error) {
+    logAwadaSend("outbound.failed", diagnostic, {
+      stage,
+      durationMs: Math.round(performance.now() - started),
+      error,
+    });
+    throw error;
+  }
 }
 
 export async function sendTextToAwada(params: {

@@ -1,20 +1,24 @@
 ## 测试文件布局
 
 - 回归测试与测试夹具统一放在仓根 `test/`，按组件分目录；不要放在正式脚本或 skill 目录中。
+- 仓根 `test/` 整个目录只在本地保留，不提交 Git；不得使用 `git add -f` 或 `git add -N -f` 绕过忽略规则。
 - 移动测试时同步更新导入路径、测试入口与运行说明；确认已无用途的测试可以删除。
 - 用于修改上游测试的补丁材料仍放在对应 `patches/` 补丁包内。
 
 ## 平台能力归属
 
+- Reddit 以实验功能接入：登录与读取归 `reddit-hunter`，文本帖创作/发布归 `expert-reddit`，评论/回复、投票与收藏归 `expert-bd` 的 `reddit-interact`。默认先登录并复用 API 会话，当前解析与分页限制按技能说明保留，不自行扩展缺失接口；来源、合作与版本对照材料只保留在仓外参考区，不写入产品代码或操作手册。
+
 - `expert-douyin` / `expert-xhs` / `expert-tiktok` / `expert-kuaishou` / `expert-twitter` / `expert-youtube` 仅保留创作、发布、本人已发布作品数据获取和创作者服务；私信、评论发布/回复、点赞、收藏、关注等写操作及直播互动统一放在 `expert-bd`。
 - 内容搜索、账号与作品获取、评论读取、评论/@提醒、点赞收藏提醒、新增关注通知和媒体下载使用一级技能 `douyin-hunter` / `xhs-hunter` / `tiktok-hunter` / `kuaishou-hunter` / `x-hunter` / `weibo-hunter` / `youtube-hunter`，不要收纳进平台专家包。缺少已实现接口的互动写能力保留为不支持，待后续有可复用方案再补齐。
 - `viral-chaser` 只编排视频分析：先调用对应 hunter 获取资料与下载，再运行本地 analyzer 做转写和关键帧提取。analyzer 不集成探活、登录、链接解析或下载；快手、TikTok、X、微博、YouTube 同样通过各自 hunter 执行。图文下载调用 hunter，分析由对应平台专家 workflow 完成。
 - 公共 `smart-search` 专用于 Camoufox 浏览器搜索。当前 crew 已配置 `douyin-hunter` / `xhs-hunter` / `tiktok-hunter` / `kuaishou-hunter` / `x-hunter` / `weibo-hunter` / `youtube-hunter` / `wx-mp-hunter` 且任务命中其能力时优先使用；这些技能目前仅 main 配置，未配置的 crew 按已有站点浏览器规则或公开索引搜索，不调用不可用技能，不因采集技能失败就自动绕行。普通站点统一复用持久化 `default` session/profile，不按站点或类别另建 profile；自媒体专用 profile 和 API 会话按各技能实际登录约定执行；微信视频号仍没有搜索与取内容方案。
+- 微信公众号公开内容读取只接受用户提供的文章、主页、专题页或合集链接，由 `wx-mp-hunter` 执行；不按公众号名搜索、不读取本机微信数据。`expert-wx-mp` 的样本与主题采集流程遵守同一范围。
 - `published-track` 只管理发布记录、查询和指标入库，不负责平台取数；具体取数全部放在对应专家包的 engagement tool，工具采集后调用 `published-track update-metrics`。
 - 后续能力移植和新增平台均按此划分。抖音采集、创作者发布、本人取数和 expert-bd 互动共用 douyin-login 的 API 会话；平台请求走 HTTP，主站与创作者 token/证书分别维护，不读取 Camoufox profile、不拼接凭据、不走 login-manager。旧浏览器收据仅保留历史提交核查，不用于新登录或发布。
-- TikTok、快手、X、微博、YouTube 共用 `platform-runtime` 内部运行库；登录与会话管理归运行库，由 `tiktok-hunter` / `kuaishou-hunter` / `x-hunter` / `weibo-hunter` / `youtube-hunter` 暴露登录命令，不另设 `login-manager` 技能。五平台签名统一调用 Relay，平台 HTTP、登录、上传与会话保留在客户端，不提供本地签名回退。Relay 只计算签名，不提供验证码求解；遇到验证码停止并交用户在平台处理，不引入视觉识别、OpenCV 或 ONNX 模型。安装按固定五平台配置裁剪业务外模块和依赖，上游版本、包校验值、注册结构变化必须复核后升级。YouTube 公开读取可免登录，创作与本人取数归 `expert-youtube`，互动写操作归 `expert-bd`；自动视频发布/删除未接入，不启用 BotGuard 求解或另装 Chromium。
+- TikTok、快手、X、微博、YouTube 共用 `platform-runtime` 内部运行库；登录与会话管理归运行库，由 `tiktok-hunter` / `kuaishou-hunter` / `x-hunter` / `weibo-hunter` / `youtube-hunter` 暴露登录命令，不另设 `login-manager` 技能。五平台签名统一调用 Relay，平台 HTTP、登录、上传与会话保留在客户端，不提供本地签名回退。Relay 只计算签名，不提供验证码求解；遇到人工验证码停止并交用户在平台处理，不引入视觉识别、OpenCV 或 ONNX 模型。安装按固定五平台配置裁剪业务外模块和依赖，上游版本、包校验值、注册结构变化必须复核后升级。YouTube 公开读取可免登录，创作与本人取数归 `expert-youtube`，互动写操作归 `expert-bd`；视频上传发布、定时、封面标签与删除由 youtube-publish 执行，网页校验复用 Xiaobei Browser 的原 YouTube profile 和导出身份，账号鉴权仍走 Relay，不新增浏览器、npm 依赖或服务端求解接口。该浏览器适配尚待实号验证，遇平台不接受时停止，不切换浏览器或出口。
 
-- main 的 `expert-osbi` 负责公开信息提取、跟踪、分析与市场研究，`expert-bd` 保留 Lead Hunting，负责潜客探索筛选、互动和联络；邮件联络使用公共 `email-ops`。原始资料获取按平台调用 `douyin-hunter` / `xhs-hunter` / `tiktok-hunter` / `kuaishou-hunter` / `x-hunter` / `weibo-hunter` / `youtube-hunter` / `wx-mp-hunter` 或公共 `smart-search`；公开直播读取与监听使用 `douyin-hunter live` / `xhs-hunter live` / `tiktok-hunter live` / `kuaishou-hunter live` / `youtube-hunter live`，直播写操作归 BD；通用 RSS/Atom 解析和情报记录工具归 OSBI。技能操作指导必须写出具体技能名，不用“使用一级 hunter”等泛称代替。
+- main 的 `expert-osbi` 只保留 OSBI Client 安装与接入说明；启用后将客户端提供的 `osbi-manage` / `osbi-query` 完整目录复制或软链到 `expert-osbi/tools/`，采集、调度、存储与查询由 OSBI Client / Server 承担，不内置研究 workflow、RSS 工具或情报记录工具。`expert-bd` 保留 Lead Hunting，负责潜客探索筛选、互动和联络；邮件联络使用公共 `email-ops`。其他任务的原始资料获取按平台调用 `douyin-hunter` / `xhs-hunter` / `tiktok-hunter` / `kuaishou-hunter` / `x-hunter` / `weibo-hunter` / `youtube-hunter` / `wx-mp-hunter` 或公共 `smart-search`；公开直播读取与监听使用 `douyin-hunter live` / `xhs-hunter live` / `tiktok-hunter live` / `kuaishou-hunter live` / `youtube-hunter live`，直播写操作归 BD。技能操作指导必须写出具体技能名，不用“使用一级 hunter”等泛称代替。
 
 - Awada 对用户和所有 crew（含 IT engineer）只暴露统一账号、动作和产品范围内的业务能力合集；登录设备、客户端指令/维护、历史诊断、回调扩展、通信加密和原消息转发不属于客户端接口；原生转写自动完成，手动仅提供一个转写命令；同一业务能力只保留一个公开命令和统一参数，不能仅删除前缀后保留同义动作。底层实现仅留在插件内部适配。工具说明、配置指导和技术元数据不得要求识别或选择底层平台；客户端不按账号裁剪能力或预判动作支持，兼容与执行限制由 Awada server 处理。
 
@@ -104,5 +108,5 @@ SKILL.md 是写给**执行时的智能体**看的操作手册，不是开发日�
 ### Playwright 与 Chromium 共用
 
 - 所有技能共用 `browser/package.json` 锁定的 `playwright-core`，仅安装到 `browser/node_modules`；技能不得另声明 `playwright` / `playwright-core` / `@playwright/test`，不得安装 Python Playwright。
-- Chromium headless shell 由 `scripts/install-playwright.mjs` 在安装/升级时预装，唯一缓存是 `browser/.browsers`；不要在技能内下载、回退系统 Chrome 或另建浏览器缓存。
+- Chromium headless shell 由 `scripts/install-playwright.mjs` 在安装/升级时预装，唯一缓存是 `browser/.browsers`；不要在技能内下载、回退系统 Chrome 或另建浏览器缓存。YouTube 发布复用 Xiaobei Browser，不新增完整 Chromium 安装。
 - Node 使用 `browser/scripts/shared-playwright.mjs`，Python 使用 `browser/bridge/shared_playwright.py`；缺依赖交统一安装器修复，技能执行时不临时下载。网页浏览和仍需浏览器的平台会话走 xiaobei-browser/Camoufox；已有 API 登录的平台按各自技能约定执行。

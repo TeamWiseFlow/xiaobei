@@ -1304,6 +1304,13 @@ main() {
     ui_stage "Installing deck-render runtime"
     install_deck_render
 
+    # Native plugin installation validates existing config before installing.
+    if [[ -f "$OPENCLAW_HOME/openclaw.json" ]]; then
+        run_required_step "Migrating config before channel installation" \
+            "$WISEFLOW_ROOT/$PORTABLE_NODE" "$WISEFLOW_ROOT/scripts/migrate-openclaw-config.mjs" \
+            --config "$OPENCLAW_HOME/openclaw.json" --write
+    fi
+
     # ─── Step 8: openclaw-weixin 插件（幂等）─────────────────
     ui_stage "Installing WeChat plugin"
     install_weixin_plugin
@@ -1723,16 +1730,17 @@ install_gateway_and_env() {
         return 0
     fi
     if [ "$(uname -s)" = "Linux" ]; then
-        # systemd drop-in 引用 daemon.env（必须在 daemon install 之前）
-        if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
-            write_systemd_env_dropin "$systemd_env"
-            ensure_systemd_wait_display_dropin
-            ui_success "systemd drop-in created (will reload after daemon install)"
-        fi
+        # 首装先发布主 unit；提前创建 unit 专属 drop-in 会被引擎的发布一致性检查拒绝。
+        # 原生安装器读取 state dir 的 .env，首次启动已有业务变量；随后加载 daemon.env 并重启。
         ui_info "Installing gateway daemon service"
         if ! "$claw_cmd" daemon install --force; then
             ui_error "Gateway service installation failed; fix the error above and rerun the installer."
             return 1
+        fi
+        if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+            write_systemd_env_dropin "$systemd_env"
+            ensure_systemd_wait_display_dropin
+            ui_success "systemd drop-in created"
         fi
         if command -v systemctl >/dev/null 2>&1; then
             restart_linux_gateway

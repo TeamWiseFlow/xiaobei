@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, TYPE_CHECKING
 from urllib.parse import urlencode
 
@@ -232,7 +233,10 @@ def generate_request_params(
     ``method`` is passed through for request construction.
     """
     auth.validate(require_authenticated=True)
-    auth.ensure_ds_material()
+    from .state import REFERENCE_PROFILE
+    caps = REFERENCE_PROFILE.get('capabilities', [])
+    defer = [] if ('creator-ds-inline' in caps and 'sign-request' in caps and dsl_pair_value is None) else None
+    auth.ensure_ds_material(defer=defer)
     return generate_profile_request_params(
         auth.profile,
         api,
@@ -250,6 +254,7 @@ def generate_request_params(
         include_origin=include_origin,
         b1_value=b1_value,
         dsl_pair_value=dsl_pair_value,
+        store_anchor=defer[0] if defer else None,
     )
 
 
@@ -271,6 +276,7 @@ def generate_profile_request_params(
     include_origin: bool | None = None,
     b1_value: str | None = None,
     dsl_pair_value: str | None = None,
+    store_anchor=None,
 ) -> tuple[dict, dict, str]:
     """Lower-level signer used during anonymous QR/SMS initialization."""
     cookies = profile.cookie_map
@@ -307,6 +313,8 @@ def generate_profile_request_params(
                   'dsl_pair': dsl_pair}
         if atomic:
             inputs['context'] = context_inputs
+            if store_anchor:
+                inputs['inline_ds'] = True
         else:
             inputs.update(tier=context['tier'], sign_context=context)
         if b1 is not None: inputs['b1'] = str(b1)
@@ -324,6 +332,12 @@ def generate_profile_request_params(
                 raise RuntimeError('OFB Relay 未返回 Creator 签名上下文')
             if 'b1' not in result or not all(result.get(k) for k in ('xs', 'xt', 'xs_common')):
                 raise RuntimeError('OFB Relay 未返回 Creator 签名结果')
+            if store_anchor:
+                anchor = result.get('ds_anchor')
+                if not isinstance(anchor, str) or not re.fullmatch(r'[0-9]{10,16}', anchor):
+                    raise RuntimeError('OFB Relay 未返回有效 Creator DS 锚点')
+                profile.dsl = anchor
+                store_anchor(anchor)
             profile.session.next_seq()
             profile.session.sign_count += 1
         if b1_profile and not profile._b1_state_explicit:

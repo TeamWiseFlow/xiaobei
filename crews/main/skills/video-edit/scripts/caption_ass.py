@@ -278,7 +278,7 @@ def main() -> None:
                 result = subprocess.run(
                     [sys.executable, str(Path(__file__).with_name("burn_subtitles.py")), args.input,
                      str(output), "--preview-at", str(timestamp), "--output", str(path)],
-                    capture_output=True, text=True,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
                 )
                 if result.returncode:
                     raise ValueError("字幕试渲失败: " + result.stderr[-1000:])

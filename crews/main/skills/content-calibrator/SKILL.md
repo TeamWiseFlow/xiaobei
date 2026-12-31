@@ -1,6 +1,6 @@
 ---
 name: content-calibrator
-description: DNA 表现评估引擎——消费 published-track 的发布与互动数据，按量触发 DNA 评估，产出报告与优化建议，经用户确认后回写。用户开启、调整或停用定时取数复盘时，提供参考并派 IT engineer 管理原生 Automation。发布与指标记录由 published-track 管理，平台取数由各专家包 engagement 工具负责。
+description: 内容样本复盘与 DNA 表现评估：核对原始证据，按维度归纳样本分布、集中区与反例；消费 published-track 数据进行 DNA 定量评估，产出报告与优化建议。用户开启、调整或停用定时取数复盘时，提供参考并派 IT engineer 管理原生 Automation。平台取数由专家包 engagement 工具负责，DNA 落盘走平台 Style DNA workflow。
 metadata:
   openclaw:
     emoji: 🎯
@@ -11,9 +11,19 @@ metadata:
       - python3
 ---
 
-# Content Calibrator — DNA 表现评估引擎
+# Content Calibrator — 内容样本复盘与 DNA 表现评估
 
-> **四条评估铁律**：
+## 先区分任务
+
+| 用户要做什么 | 执行方式 | 结束条件 |
+|------------|----------|----------|
+| 拆解一批内容、找共性与例外、整理 DNA 候选样本 | 读取[内容证据与分维度聚合](references/content-evidence-clustering.md)，按对应平台 review 的指标口径分析；无需已有 `dna_id` | 交付样本分布、反例与待验证假设；不标记 `perf_evaluated`，不修改 DNA |
+| 评估已有 DNA 近期表现 | 按下文评估闭环，由对应平台 review workflow 编排 | 写评估报告后标记覆盖记录；建议经用户逐条确认后回写 |
+| 新建或更新 DNA / template | 由对应平台 Style DNA workflow 执行，样本归纳复用上述参考 | 依据用户已明确的固化范围更新 DNA 与 template |
+
+单纯样本复盘不因缺少 DNA、未达触发阈值或记录已评估而排除作品。下面的触发规则、基线与趋势判定、评估报告及标记要求只适用于**已有 DNA 的定量表现评估**。
+
+> **DNA 定量评估的四条铁律**：
 > 1. **趋势优先**：绝对值只作上下文。数据好坏看「同账号相对值 + 其走向」——新号数据天然低、老号天然高，同 DNA 跨账号不可直接比绝对值，要的是趋势
 > 2. **脚本只给证据**：聚合、基线、比值、走向由 `content-calibrator eval` 计算；好坏归因由 Agent 回读 DNA 文档与作品原文完成，脚本不下结论
 > 3. **先排混杂再归因**：账号成熟度、粉丝自然增长、选题热度、季节性流量都会污染信号；排除不了的混杂，结论降级写「观察」不写「结论」
@@ -26,10 +36,10 @@ metadata:
 | 角色 | 回答什么 | 产出 |
 |------|---------|------|
 | `published-track` | 数据在哪 | 发布记录 + 互动指标存储；各平台专家包 engagement 工具取数后回填 |
-| **本技能** | **这个 DNA 好不好、该怎么改**（共性引擎） | 触发规则、基线归一化与趋势证据、评估报告结构；`<platform>/dna/<dna-id>/evals/*.eval.md` |
-| 各平台专家包 `review` workflow | 该平台的数据复盘怎么做（平台特性） | 平台归因方法（指标语义、映射、混杂因素）+ 复盘编排；heartbeat 与用户临时发起的该平台复盘都走它 |
+| **本技能** | **样本呈现哪些规律；这个 DNA 好不好、该怎么改** | 共用证据核对与分维度聚合方法；DNA 评估的触发、基线、趋势和报告结构 |
+| 各平台专家包 `review` workflow | 该平台的指标如何解释、DNA 如何评估（平台特性） | 平台归因方法（指标语义、映射、混杂因素）+ DNA 评估编排；样本复盘只复用其指标口径 |
 
-本技能只给**共性归因步骤与原则**，不含任何平台特有归因方法，平台归因方法一律由该平台专家包 review workflow 提供。本技能的结论**必须落到 DNA 动作**（保持 / 调整某维度规则 / 调整 template 某部分），经用户逐条确认后走对应平台的 style-dna workflow 更新。
+本技能提供**共用证据方法与归因原则**，平台特有归因方法由该平台专家包 review workflow 提供。定量评估的结论落到 DNA 动作（保持 / 调整某维度规则 / 调整 template 某部分），经用户逐条确认后走对应平台的 style-dna workflow 更新；样本观察与待验证假设可以独立交付。
 
 ---
 
@@ -44,7 +54,7 @@ metadata:
 - **定时取数**：用户启用后由独立 Automation 按约定频率调用各平台专家包 engagement 工具，回填 published-track；默认不创建每日任务。
 - **按量**：每个（平台, DNA）的**成熟待评估记录**累积 **≥5 条**时评估一轮。成熟 = 发布 ≥3 天（数据稳定）；待评估 = `perf_evaluated=0` 且 `dna_id` 非空。一轮评估覆盖该 DNA 全部待评估记录（可多于 5 条）。
 - **手动兜底**：低频 DNA 凑不满 5 条时，用户说「复盘一下这个 DNA」→ `--force` 强制评估。
-- `dna_id=NULL`（历史补录/未归属）不参与 DNA 评估。
+- `dna_id=NULL`（历史补录/未归属）不参与 DNA 定量评估，仍可按用户范围纳入样本复盘。
 
 ### 归因：共性步骤与原则
 
@@ -58,7 +68,7 @@ metadata:
 
 1. 读 `content-calibrator eval` 聚合 JSON：每篇绝对值 + 同账号比值 + 每指标趋势走向。
 2. 对照 `<platform>/calibration/platform-state.json`、`audience.md` 了解账号阶段与受众背景。
-3. 按该平台 review workflow 的归因方法，把趋势变化落到 DNA 的具体部分与维度（需回读 `{dna-id}.dna.md` / `{dna-id}.template.md` 与待评估作品原文，`source_folder` 可定位）。
+3. 按[内容证据与分维度聚合](references/content-evidence-clustering.md)核对原稿、实际发布版本、逐维分布与例外，再按平台 review 的归因方法把趋势变化落到 DNA 的具体部分与维度（回读 `{dna-id}.dna.md` / `{dna-id}.template.md`，作品由 `source_folder` 定位）。
 4. 混杂排不掉 → 写「观察」；能归因 → 写「结论 + 建议」，每条建议注明改哪个维度 / template 部分。
 
 ---
@@ -75,11 +85,11 @@ metadata:
 
 1. **整体判定**：这个 DNA 近期表现（趋势语言：改善 / 平稳 / 下滑），置信度与样本量。
 2. **趋势表**：每指标的比值走势（引 `content-calibrator eval` 输出，不重算）。
-3. **template 归因**：哪个 template 部分在起作用 / 拖后腿，证据是哪几篇（归因口径按平台 review workflow 的方法）。
+3. **template 归因**：哪个 template 部分在起作用 / 拖后腿；涉及内容结构或制作规格时附逐维分布、n/N、作品 ID 与例外（归因口径按平台 review workflow 的方法）。
 4. **逐条优化建议**：每条 = 建议内容 + 目标维度/template 部分 + 证据篇目。供用户逐条确认。
 5. **观察区**：归因不了但值得记录的信号（含混杂说明）。
 
-写完报告后必须调 `--mark-evaluated` 标记覆盖的记录，防止下轮重复评估。
+完成 DNA 定量评估并写完报告后，必须调 `--mark-evaluated` 标记覆盖的记录，防止下轮重复评估；仅做样本复盘或整理候选不标记。
 
 ---
 
@@ -87,7 +97,7 @@ metadata:
 
 统一走顶层 wrapper `content-calibrator`（在 PATH 中，零路径拼接）。
 
-### eval — DNA 表现评估聚合引擎（唯一数据入口）
+### eval — DNA 表现评估聚合引擎（定量评估数据入口）
 
 ```bash
 # 廉价阈值检查（已启用的定时复盘调用，无触发时跳过后续评估）

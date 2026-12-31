@@ -11,7 +11,7 @@
 # 即可启动，唯一要填的 AWK_API_KEY 走环境变量注入，不进镜像层。
 #
 # openclaw/ 源码树（含 .git 元数据）由 build-image.sh 或 CI 流水线在 docker build 之前
-# 注入到仓根，apply-addons.sh 的 git apply --3way 需 .git object store 读补丁头 pre-image blob。
+# 注入到仓根；patches/apply.sh 校验 pin 并严格应用源码补丁。
 
 # ════════════════════════════════════════════════════════════════════
 # Stage 1: build（装齐 immutable 应用层 + 显示栈软件）
@@ -42,7 +42,6 @@ RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debia
 
 # 基础工具 + 显示栈（camoufox 有头模式跑 Xvfb，用户经 noVNC 操作浏览器过验证）
 # + 浏览器运行时依赖（gtk/dbus/nss/atspi/cups，camoufox Firefox 需要）
-# + 微信容器配合：docker CLI 让 xiaobei 容器能 docker exec 进微信容器读消息库
 # 合并成一次 apt-get 减层数
 RUN apt-get update && apt-get install -y --no-install-recommends \
         bash ca-certificates curl git openssl openssh-client \
@@ -55,8 +54,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libgbm1 libpango-1.0-0 libcairo2 libatspi2.0-0 \
         libxcomposite1 libxdamage1 libxrandr2 libxshmfence1 libpangocairo-1.0-0 \
         fontconfig fonts-liberation fonts-noto-cjk fonts-wqy-microhei \
-        # 微信容器配合（wx-mp-hunter posts-list 用 docker exec 读消息库）
-        docker.io \
         # 视频处理（video-edit / talking-head-cut / aigc-video-gen / video-review /
         # viral-chaser / content-producer 等技能依赖；ffmpeg 包含 ffprobe）
         ffmpeg \
@@ -72,10 +69,19 @@ RUN npm install -g pnpm@12.5.1
 
 WORKDIR /opt/xiaobei
 
-# 仓根整体 COPY（.dockerignore 排除 node_modules/dist/.git，但保留 openclaw/.git）
-# docker-bootstrap.sh 在仓根 docker/ 下，apply-addons.sh / setup-crew.sh 在 scripts/ 下，
-# xiaobei-browser runtime 在 browser/ 下，全部随仓根打进镜像。
-COPY . /opt/xiaobei
+# 仅复制构建和运行所需输入；开发资料、历史实现和本机工具不进入镜像。
+# .dockerignore 排除已有依赖和产物，保留补丁校验需要的 openclaw/.git。
+COPY openclaw/ ./openclaw/
+COPY browser/ ./browser/
+COPY awada/ ./awada/
+COPY crews/ ./crews/
+COPY skills/ ./skills/
+COPY scripts/ ./scripts/
+COPY config-templates/ ./config-templates/
+COPY config/daemon.env.template config/.env.template ./config/
+COPY patches/*.patch patches/apply.sh ./patches/
+COPY docker/docker-bootstrap.sh docker/docker-entrypoint.sh docker/weixin-qr.mjs ./docker/
+COPY LICENSE package.json requirements.txt version openclaw.version openclaw-weixin.version.json ./
 
 # The owned interpreter and venv are application files, never persistent user state.
 RUN node scripts/python-runtime.mjs install --root /opt/xiaobei
@@ -152,7 +158,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libgbm1 libpango-1.0-0 libcairo2 libatspi2.0-0 \
         libxcomposite1 libxdamage1 libxrandr2 libxshmfence1 libpangocairo-1.0-0 \
         fontconfig fonts-liberation fonts-noto-cjk fonts-wqy-microhei \
-        docker.io \
         ffmpeg \
         sqlite3 \
         procps net-tools \

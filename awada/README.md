@@ -44,6 +44,8 @@ Awada 是面向外部客户的客服通道。框架的送达诊断、故障和�
 
 入站使用 OpenClaw 的 ingress 权限、持久队列、上下文构建、音频预转写、inbound turn 和回复管线。agent 获得标准 Sender、MessageSid、MediaPaths、MediaTypes 等字段。连续纯文本按账号、lane、聊天和发送者合并；控制命令、本地 slash、媒体消息不并入普通文本。
 
+排队的消息在本账号监听器的调用环境中依次执行，每条消息仍使用自己的入站授权、取消信号和结算回调。调度失败由 OpenClaw 持久队列处理，插件不另起一次发送。
+
 插件内部统一处理结构化 @，在合并及命令识别前移除机器人称呼。仅因缺少 @ 而未触发回复的群消息进入同一套历史上下文窗口，下次触发时补充给 agent，不混入命令正文。`historyLimit` 默认沿用系统群聊设置（缺省 50、上限 200）。每个聊天保持顺序，单任务超过五分钟后按飞书规则释放后续消息；已运行的任务继续执行。
 
 回复只发送最终文本和附件，关闭分块流式发送。同一发送者在同一聊天中继续发来已获准处理的消息时，尚未提交的上一条回复停止外发；生成内容仍保留在 OpenClaw 原生会话上下文中，由下一轮结合新消息回复。账号、lane、聊天和发送者相互隔离，控制命令、被拒绝的消息和未触发回复的群消息不取消上一条回复。已提交的消息继续核对执行结果，不撤回或自动重发。
@@ -65,11 +67,15 @@ message(action="send", media="https://example.com/demo.mp4")
 
 当前会话省略 target。主动指定目标时使用 `target="user:<用户 ID>"` 或 `target="chat:<群 ID>"`，并按需要指定 channel/account。内部自动回复仍接受历史编码目标。
 
+主动转发到其他会话时，在发起会话中查看工具调用和原操作回执。简单目标和旧编码地址缺少完整会话信息，仍可发送，但不按名称创建或追加收件人会话。新的内部回复地址携带本地会话定位信息，仅用于核对账号和入站路由，不随请求发送给 Relay。不要因收件人侧没有会话副本而重发。
+
 - 不使用 `[SEND_FILE]` 或 `sendAttachment`。本地文件使用标准 media；已存在于网盘的文件使用 `awada_api` 的 `drive.send`，不将网盘文件名充当本地路径或 URL。
 - 同一 payload 的正文和附件一起保留。图片、视频、文件使用标准 media；语音气泡使用标准 `audioAsVoice`。
 - 本地文件通过 OpenClaw 的媒体权限和大小限制读取，统一提交附件内容；语音内部转换编码并携带真实时长。收到语音后自动完成原生转写申请与结果查询，文本进入标准消息上下文；缺少原始语音 ID、转写失败或超时则尝试 OpenClaw 公共音频转写，不使用独立 ASR 脚本。自动转写仅在入站权限放行后执行，不自动把转写结果另发一条消息。
 - 需要通过链接交付本地附件时，配置 `mediaPublicBaseUrl`，只将该公网 origin 的 `/plugins/awada/media/` 转发到现有 Gateway；不新增监听端口。附件使用带随机 token、最长一小时有效的 URL，仍检查账号启用状态。公网 URL 可直接发送。所有账号采用同样的发送格式，服务端决定内容的执行支持。
 - 加密媒体在插件内部解析为标准附件；服务端未提供下载材料的内容保留结构化事件及标准不可用提示，不伪造文件。
+- 回调已携带的 `spoken`（为空时用 `rawSpoken`）直接补入客户正文，包括已完成转写的语音，不要求 agent 再查事件。已有相同正文不重复补入。文件回调提供文件名和内容不可用提示；`filePath` 只保留为事件里的引用，不当成本机文件或自动下载地址，也不根据文件名推断内容。
+- 仍无法展开的结构化消息会提示用 `awada_api(action="events", eventId="<message_id>", eventType="MESSAGE_NEW")` 精确读取原事件，默认沿用当前账号，不固定为 `default`。非 owner 先按本人聊天过滤，再排序和截取 `limit`；不会因其他客户近期消息较多而漏掉本人的匹配记录。事件在进入 agent 前已完成本地保存，无需反复改变 `limit` 或筛选条件猜测。确无可读内容时请客户补充文字或附件，不向客户解释内部事件机制，不重复执行已经完成的业务动作。
 - 本地单文件上限默认 20 MiB，可用 `mediaMaxMb` 调低；更大的内容使用 URL 或目录中的异步上传操作。
 
 ## 客户端业务能力
@@ -111,6 +117,17 @@ awada_api(action="events", eventType="SERVICE_EVENT", limit=20)
 写请求携带 `request_id`。Gateway 内持久化请求指纹和回执，重复的已接受请求复用同一 eventId，不重新提交；同 ID 的不同内容拒绝。无法确认结果的写操作不自动重发，超出服务端七天幂等窗口的未知请求需对账。普通消息的多段内容按原顺序交由服务端发送，保留部分失败信息。
 
 WS 在 OpenClaw 持久入站队列可靠接收后 ACK；入库失败不 ACK。`MESSAGE_NEW` 才进入聊天和 slash；服务事件与 `OPERATION_RESULT` 保存到本地事件存储后完成消费，不唤起 LLM。`OPERATION_RESULT` 同时用于结束对应操作的等待；仅接受匹配操作 ID、账号凭据和 lane 的系统结果。工具中统一用 `SERVICE_EVENT` 查询服务事件，不暴露内部传输字段。事件存储最多 2000 条、最长七天，可通过 `awada_api events` 查询。服务端 stream 仅保留约 1000 条，长时间离线不能保证远端历史完整。
+
+## 客户端发送诊断
+
+WorkTool 与 Qiwe 共用 `awada/send` 日志，结构化字段的 schema 为 `awada.client.send.v1`。发送关键过程以 INFO 单独保留到宿主日志，不要求将全局日志级别从 warn 调低；失败以 ERROR 记录。按 `inboundEventId`、`requestId`、同一次尝试的 `attemptId` 串联；`scopeFp` 对应本地 `submissions-<scopeFp>` 登记范围，凭据和通道只记指纹。
+
+- `submission.registered` / `submission.ready`：分别表示预登记已写入、登记查验完成；没有后续阶段时可区分本地查验与提交路径。
+- `http.start`：准备调用 fetch，不证明请求已发到网络或已到达 Relay；`http.response` 记录 HTTP 状态和响应头中的 Relay 请求 ID；`http.complete` 表示响应已读取、解析并通过 API 检查。
+- `submission.accepted`：已获得含事件 ID 和 stream ID 的受理回执；`submission.persisted` 表示本地回执已保存；`submission.reused` 表示复用了已有回执，没有再次提交。
+- `http.failed`、`submission.failed`、`outbound.failed`、`reply.failed` 记录失败阶段，以及可用的耗时、HTTP 状态和有界异常类型/底层错误码链，覆盖请求构造、连接、响应读取/解析、本地登记与自动回复分发。`receiptReceived=true` 表示本次已取得回执或读取到旧回执，仍需结合后续执行结果判断发送状态。
+
+日志不记录消息正文、收发人、附件、完整 URL、鉴权值、异常原文或堆栈；非标准关联 ID 记指纹。日志写入异常不改变原发送结果。日志诊断不改变幂等、超时、重试或结果确认规则，不自动补发。受理回执仅表示入队，最终送达仍以执行回执为准。
 
 ## 本地 slash
 

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { awadaSendContext, logAwadaSend, type AwadaSendContext } from "./send-diagnostics.js";
 import { awadaCatalogView, awadaKnownAction, awadaTransportAction } from "./action-catalog.js";
 import { assertAwadaPublicAction, awadaTranscriptionAction } from "./action-policy.js";
 import { awadaDriveSendAction, awadaDriveSendRequest } from "./drive.js";
@@ -107,56 +108,119 @@ export async function awadaRequest<T>(
     timeoutMs?: number;
     query?: Record<string, unknown>;
     public?: boolean;
+    diagnostic?: AwadaSendContext;
   } = {},
 ): Promise<T> {
-  const url = awadaApiUrl(
-    credentials.relayBaseUrl,
-    endpoint,
-    options.public ? undefined : credentials.lane,
-  );
-  for (const [key, value] of Object.entries(options.query ?? {})) {
-    if (value !== undefined) url.searchParams.set(key, String(value));
-  }
-  const body = options.body === undefined ? undefined : stringifyAwadaJson(options.body);
-  if (body && Buffer.byteLength(body) > 32 * 1024 * 1024)
-    throw new Error("Awada request exceeds 32 MiB");
-  const timeout = AbortSignal.timeout(options.timeoutMs ?? 30_000);
-  const res = await fetch(url, {
-    method: body === undefined ? "GET" : "POST",
-    headers: {
-      ...(!options.public ? { "X-OFB-Key": credentials.awadaKey } : {}),
-      "Content-Type": "application/json",
-    },
-    body,
-    signal: options.signal ? AbortSignal.any([timeout, options.signal]) : timeout,
-  });
-  const response = parseAwadaJson(await res.text()) as {
-    success?: boolean;
-    data?: T;
-    error?: { code?: string; message?: string };
-  };
-  if (
-    !res.ok ||
-    response.success !== true ||
-    response.data === undefined ||
-    response.data === null
-  ) {
-    const retryAfter = res.headers.get("retry-after");
-    const retryAfterMs = retryAfter
-      ? /^\d+(?:\.\d+)?$/.test(retryAfter)
-        ? Number(retryAfter) * 1000
-        : Date.parse(retryAfter) - Date.now()
-      : undefined;
-    const cooldownMs = Number.isFinite(retryAfterMs) ? Math.max(1000, retryAfterMs!) : 5000;
-    if (res.status === 429) deferAwadaResultQueries(credentials, cooldownMs);
-    throw new AwadaApiError(
-      response.error?.code ?? `HTTP_${res.status}`,
-      response.error?.message ?? res.statusText,
-      res.status,
-      res.status === 429 ? cooldownMs : undefined,
+  const input = options.body as
+    | { request_id?: string; meta?: { source_event_id?: string } }
+    | undefined;
+  const diagnostic =
+    options.diagnostic ??
+    awadaSendContext(credentials, {
+      requestId: typeof input?.request_id === "string" ? input.request_id : undefined,
+      inboundEventId:
+        typeof input?.meta?.source_event_id === "string" ? input.meta.source_event_id : undefined,
+    });
+  const method = options.body === undefined ? "GET" : "POST";
+  const route = endpoint.startsWith("/operations/")
+    ? "/operations/:id"
+    : ["/outbound", "/operations", "/inbound", "/capabilities", "/health"].includes(endpoint)
+      ? endpoint
+      : "<other>";
+  const started = performance.now();
+  let stage = "request_build";
+  let status: number | undefined;
+  let relayRequestId: string | null = null;
+  let timeout: AbortSignal | undefined;
+  try {
+    const url = awadaApiUrl(
+      credentials.relayBaseUrl,
+      endpoint,
+      options.public ? undefined : credentials.lane,
     );
+    for (const [key, value] of Object.entries(options.query ?? {})) {
+      if (value !== undefined) url.searchParams.set(key, String(value));
+    }
+    const body = options.body === undefined ? undefined : stringifyAwadaJson(options.body);
+    if (body && Buffer.byteLength(body) > 32 * 1024 * 1024)
+      throw new Error("Awada request exceeds 32 MiB");
+    timeout = AbortSignal.timeout(options.timeoutMs ?? 30_000);
+    stage = "http_fetch";
+    if (method === "POST") logAwadaSend("http.start", diagnostic, { endpoint: route, method });
+    const res = await fetch(url, {
+      method: body === undefined ? "GET" : "POST",
+      headers: {
+        ...(!options.public ? { "X-OFB-Key": credentials.awadaKey } : {}),
+        "Content-Type": "application/json",
+      },
+      body,
+      signal: options.signal ? AbortSignal.any([timeout, options.signal]) : timeout,
+    });
+    status = res.status;
+    relayRequestId = res.headers.get("x-request-id");
+    if (method === "POST")
+      logAwadaSend("http.response", diagnostic, {
+        endpoint: route,
+        method,
+        status,
+        relayRequestId,
+        durationMs: Math.round(performance.now() - started),
+      });
+    stage = "response_read";
+    const text = await res.text();
+    stage = "response_parse";
+    const response = parseAwadaJson(text) as {
+      success?: boolean;
+      data?: T;
+      error?: { code?: string; message?: string };
+    };
+    stage = "response_validation";
+    if (
+      !res.ok ||
+      response.success !== true ||
+      response.data === undefined ||
+      response.data === null
+    ) {
+      const retryAfter = res.headers.get("retry-after");
+      const retryAfterMs = retryAfter
+        ? /^\d+(?:\.\d+)?$/.test(retryAfter)
+          ? Number(retryAfter) * 1000
+          : Date.parse(retryAfter) - Date.now()
+        : undefined;
+      const cooldownMs = Number.isFinite(retryAfterMs) ? Math.max(1000, retryAfterMs!) : 5000;
+      if (res.status === 429) deferAwadaResultQueries(credentials, cooldownMs);
+      throw new AwadaApiError(
+        response.error?.code ?? `HTTP_${res.status}`,
+        response.error?.message ?? res.statusText,
+        res.status,
+        res.status === 429 ? cooldownMs : undefined,
+      );
+    }
+    if (method === "POST")
+      logAwadaSend("http.complete", diagnostic, {
+        endpoint: route,
+        method,
+        status,
+        relayRequestId,
+        durationMs: Math.round(performance.now() - started),
+      });
+    return response.data;
+  } catch (error) {
+    // Result waits deliberately cancel GETs when a pushed result wins the race.
+    // Keep those cancellations out of send-failure diagnostics.
+    if (method === "POST")
+      logAwadaSend("http.failed", diagnostic, {
+        stage,
+        endpoint: route,
+        method,
+        status,
+        relayRequestId,
+        durationMs: Math.round(performance.now() - started),
+        aborted: Boolean(timeout?.aborted || options.signal?.aborted),
+        error,
+      });
+    throw error;
   }
-  return response.data;
 }
 
 export async function getAwadaCapabilities(

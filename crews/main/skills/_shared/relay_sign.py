@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import requests
-from relay_transport import post as relay_post, RelayBudgetError
+from relay_transport import post as relay_post, RelayBudgetError, RelayLoopError
 
 # 默认指向官方中转 relay（VIP Club 会员默认走我们中转，零配置起手）。
 # 仅当用户自建 relay 时才需要在 daemon.env 覆盖 RELAY_BASE_URL。
@@ -92,6 +92,9 @@ def _post(path: str, body: dict, *, context=None, require_object=False) -> Any:
             json=body,
             timeout=_TIMEOUT,
         )
+    except RelayLoopError as exc:
+        raise RelaySignError('RELAY_LOOP_COOLDOWN', relay_info={'source': 'client',
+            'reason': 'repeated_login', 'retry_after_seconds': exc.retry_after_seconds}) from exc
     except RelayBudgetError as exc:
         raise RelaySignError('RATE_LIMITED', 429, relay_info={'source': 'relay', 'reason': 'client_budget',
             **(context or {}), 'retry_after_seconds': exc.retry_after_seconds}) from exc

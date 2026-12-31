@@ -109,7 +109,7 @@ xhs-style-profiler build --dna-id {dna-id}                      # 图文 DNA（�
 xhs-style-profiler build --dna-id {dna-id}-video --kind video    # 视频 DNA
 ```
 
-Agent 必须读取全部 report，按权重/focus 聚合：
+Agent 必须读取全部 report，按[内容证据与分维度聚合](../../content-calibrator/references/content-evidence-clustering.md)核对原稿、逐条标注与分布，再按权重/focus 聚合；主类别计数加未知数应等于总样本数，频次与效果分开判断：
 
 - 高频共性、高权重偏好、局部借鉴、孤例、例外分开写。
 - 标注样本覆盖度；单篇或少量样本不得称为稳定结论。
@@ -162,5 +162,6 @@ xhs-style-profiler update \
 
 - 一个生产任务只使用一个 DNA，且作品类型与任务一致；需要融合时先更新 DNA。
 - 样本、用户输入、数据反馈必须可追溯。
+- 公开互动数保留来源、原值和精度：`万` 单位换算仍是近似值；账号“获赞与收藏”与作品点赞分开解释，不拿公开取整值覆盖本人创作者指标。
 - 账号运营子模块（简介写法、内容形式比例、发布习惯）只在对标账号批量样本下填写，且只进 DNA 文档不进 template；覆盖度不足就写未观测。
 - Template 只写 main agent 可执行的规则：视频类 = Brief 正文模板 + 口播文案模板；图文类 = 图文写作模板。都不写成片制作细节。

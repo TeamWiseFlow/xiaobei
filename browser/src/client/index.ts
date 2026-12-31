@@ -12,6 +12,8 @@ import { loadDefaults } from "../state/config.js";
 import { validateProfile } from "../state/identity-schema.js";
 import { startThroughBroker } from "../broker/client.js";
 
+const STARTUP_TIMEOUT_MS = 120000;
+
 /** Shared launch defaults for CLI and Gateway adapters. */
 export function resolveLaunchOptions(session: string, overrides: Partial<LaunchOptions> = {}, home = stateHome()): LaunchOptions {
   validateSession(session);
@@ -21,7 +23,7 @@ export function resolveLaunchOptions(session: string, overrides: Partial<LaunchO
     viewport: defaults.viewport ?? null, idleTimeout: defaults.timeout ?? 0, ...overrides };
 }
 
-export interface ClientOptions { home?: string; session?: string; deadlineMs?: number; leaseToken?: string }
+export interface ClientOptions { home?: string; session?: string; deadlineMs?: number; leaseToken?: string; signal?: AbortSignal }
 export class BrowserClient {
   readonly home: string;
   readonly session: string;
@@ -55,23 +57,25 @@ export class BrowserClient {
       const current = readRecord(this.session, this.home);
       const expected = { ...options, persistent: options.persistent === null ? null : canonicalProfile(options.persistent) };
       const status = await this.status();
-      if (status.running && isDeepStrictEqual(current?.options, expected)) return status;
+      if (status.running && isDeepStrictEqual(current?.options, expected))
+        return status.state === "starting" ? this.waitReady(current!) : status;
       throw new RuntimeError("BROKER_REQUIRED", "Enable the xiaobei-browser plugin and its runtime service before opening a browser from OpenClaw");
     }
     return this.startLocally(options);
   }
   /** Internal service launcher. CLI and agent callers must use start(). */
   async startLocally(options: LaunchOptions, ownerGeneration?: string, deadlineMs = Infinity): Promise<Params> {
+    const deadline = Math.min(deadlineMs, Date.now() + STARTUP_TIMEOUT_MS);
     options = { ...options, persistent: options.persistent === null ? null : canonicalProfile(options.persistent) };
     privateDirectory(registryDir(this.home));
     return withLock(join(registryDir(this.home), "admission.lock"), async () => {
-      if (Date.now() >= deadlineMs) throw new RuntimeError("TIMEOUT", "Browser start expired before admission");
+      if (Date.now() >= deadline) throw new RuntimeError("TIMEOUT", "Browser start expired before admission");
       const previous = readRecord(this.session, this.home);
       const status = await this.status();
       if (status.running) {
         if (!isDeepStrictEqual(previous!.options, options))
           throw new RuntimeError("MODE_CONFLICT", "Existing session has different launch options; close it explicitly before changing mode");
-        if (status.state === "starting") return this.waitReady(previous!);
+        if (status.state === "starting") return this.waitReady(previous!, deadline);
         return status;
       }
       if (previous && isAlive(previous.pid))
@@ -100,31 +104,40 @@ export class BrowserClient {
         if (readRecord(this.session, this.home)?.pid === process.pid) removeRecord(record, this.home);
         throw error;
       } finally { closeSync(log); }
-      return this.waitReady(record);
+      return this.waitReady(record, deadline);
     });
   }
-  private async waitReady(record: Registration): Promise<Params> {
-    const deadline = Date.now() + 60000;
+  private async waitReady(record: Registration, deadline = Date.now() + STARTUP_TIMEOUT_MS, signal?: AbortSignal): Promise<Params> {
     while (Date.now() < deadline) {
+      signal?.throwIfAborted();
+      if (readRecord(this.session, this.home)?.generation !== record.generation)
+        throw new RuntimeError("STALE_GENERATION", "Session changed during startup; no action was dispatched");
       if (!isAlive(record.pid)) throw new RuntimeError("START_FAILED", "Daemon exited during startup; inspect its local startup log");
       try {
-        const response = await this.send(record, "hello", {}, { deadlineMs: 1000 });
+        const response = await this.send(record, "hello", {}, { deadlineMs: Math.max(1, Math.min(1000, deadline - Date.now())) });
         if (!response.ok) throw new RuntimeError(response.error!.code, response.error!.message);
         if (response.data?.state === "failed") throw new RuntimeError("START_FAILED", "Browser startup failed; inspect its local startup log");
         if (response.data?.state !== "starting") return response.data!;
       } catch (e) {
         if (!(e instanceof RuntimeError) || !["DAEMON_UNAVAILABLE", "OUTCOME_UNKNOWN"].includes(e.code)) throw e;
       }
-      await new Promise(r => setTimeout(r, 100));
+      await new Promise(r => setTimeout(r, Math.min(100, Math.max(0, deadline - Date.now()))));
     }
     throw new RuntimeError("START_TIMEOUT", "Browser is still starting; inspect status instead of starting another daemon");
   }
   async request(action: string, params: Params = {}, options: ClientOptions & { requestId?: string } = {}): Promise<Response> {
+    options.signal?.throwIfAborted();
     const record = readRecord(this.session, this.home);
     if (!record) throw new RuntimeError("DAEMON_UNAVAILABLE", "Session is not running; start or open it first");
     // Authenticated hello validates the endpoint before any action is sent.
     const hello = await this.send(record, "hello", {}, { deadlineMs: 2000 });
     if (!hello.ok) return hello;
+    // Startup is not an action failure. Poll the admitted generation before
+    // dispatch, without replaying a start or an operation with unknown effects.
+    if (hello.data?.state === "starting") await this.waitReady(record, undefined, options.signal);
+    options.signal?.throwIfAborted();
+    if (readRecord(this.session, this.home)?.generation !== record.generation)
+      throw new RuntimeError("STALE_GENERATION", "Session changed before dispatch");
     return this.send(record, action, params, options);
   }
   async sessions(): Promise<Params[]> {

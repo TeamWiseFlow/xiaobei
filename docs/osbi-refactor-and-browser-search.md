@@ -1,5 +1,7 @@
 # OSBI / BD 职责与浏览器搜索评估
 
+> 当前接入方式：`expert-osbi` 仅保留 OSBI Client 安装与接入说明，启用后将客户端的 `osbi-manage`、`osbi-query` 复制或软链到 `expert-osbi/tools/`。原研究 workflows、scheduling、info-record 与 rss-reader 已移除；下面的 5.7.4 迁移说明为历史记录，不作为当前操作入口。详见 [expert-osbi](../crews/main/skills/expert-osbi/SKILL.md)。
+
 本次 5.7.4 调整将公开资料的提取、跟踪与分析收进 main 的 `expert-osbi`。`expert-bd` 承接潜客探索/筛选、互动和邮件等联络，平台原始资料按平台调用 `douyin-hunter` / `xhs-hunter` / `tiktok-hunter` / `kuaishou-hunter` / `x-hunter` / `weibo-hunter` / `wx-mp-hunter`；公开直播读取使用 `douyin-hunter live` / `xhs-hunter live` / `tiktok-hunter live` / `kuaishou-hunter live`；其他站点通过公共 `smart-search` 和 `browser-guide` 访问。
 
 | 资源 | 归属 |

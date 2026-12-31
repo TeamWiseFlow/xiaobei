@@ -86,7 +86,7 @@ def _run_ffmpeg(cmd: list[str], label: str, timeout: int = 600) -> None:
         with open(stderr_path, "w") as stderr_fh:
             result = subprocess.run(
                 wrapped_cmd, stdout=subprocess.DEVNULL, stderr=stderr_fh,
-                text=True, timeout=timeout,
+                text=True, encoding="utf-8", errors="replace", timeout=timeout,
             )
         if result.returncode != 0:
             tail = _tail_file(stderr_path, 2000)
@@ -119,7 +119,7 @@ def ffprobe_duration(path: str) -> float:
         result = subprocess.run(
             ["ffprobe", "-v", "quiet", "-print_format", "json",
              "-show_format", path],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
         )
         if result.returncode == 0:
             data = json.loads(result.stdout)
@@ -134,7 +134,7 @@ def ffprobe_dimensions(path: str) -> tuple[int, int]:
         result = subprocess.run(
             ["ffprobe", "-v", "quiet", "-print_format", "json",
              "-select_streams", "v:0", "-show_streams", path],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
         )
         if result.returncode == 0:
             data = json.loads(result.stdout)
@@ -156,7 +156,7 @@ def ffprobe_has_audio(path: str) -> bool:
         result = subprocess.run(
             ["ffprobe", "-v", "quiet", "-select_streams", "a",
              "-show_entries", "stream=codec_type", "-of", "csv=p=0", path],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
         )
         return bool(result.stdout.strip())
     except subprocess.SubprocessError:
@@ -329,20 +329,23 @@ def build_cut_cmd(spec: SegmentSpec, output_path: str,
         else:  # slice
             cmd += ["-t", f"{duration:.3f}"]
 
+    # No audio in input → add a silent stereo input so all normalized files share
+    # the same (v+a) layout for downstream concat -c copy.  The lavfi input must
+    # be declared before output options (-vf/-c:v); putting "-f lavfi -i" after
+    # -c:v made ffmpeg treat it as an output option and fail (2026-12-30).
+    has_audio_in = spec.mode == "tail" or ffprobe_has_audio(spec.input)
+    if not no_audio and not has_audio_in:
+        cmd += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
+
     cmd += ["-vf", vf,
             "-c:v", VIDEO_CODEC, "-preset", VIDEO_PRESET, "-crf", VIDEO_CRF]
 
     if no_audio:
         cmd += ["-an"]
-    elif spec.mode == "tail" or ffprobe_has_audio(spec.input):
+    elif has_audio_in:
         cmd += ["-map", "0:v:0", "-map", "0:a:0?", *audio_encode, "-shortest"]
     else:
-        # No audio in input → emit a silent stereo track so all normalized files
-        # share the same (v+a) layout for downstream concat -c copy.
-        cmd += [
-            "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
-            "-map", "0:v:0", "-map", "1:a:0", *audio_encode, "-shortest",
-        ]
+        cmd += ["-map", "0:v:0", "-map", "1:a:0", *audio_encode, "-shortest"]
 
     cmd += ["-movflags", "+faststart", "-threads", "1", output_path]
     return cmd

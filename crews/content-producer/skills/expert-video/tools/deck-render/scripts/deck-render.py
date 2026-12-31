@@ -35,7 +35,7 @@ def run(cmd, cwd=None):
     # The explicit --no-browser-gpu flags own capture policy; don't inherit a conflicting override.
     env.pop('PRODUCER_BROWSER_GPU_MODE', None)
     result = subprocess.run([str(x) for x in cmd], cwd=cwd, env=env,
-                            capture_output=True, text=True, timeout=1200)
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1200)
     if result.returncode:
         raise RuntimeError((result.stderr + '\n' + result.stdout)[-8000:])
     return result.stdout

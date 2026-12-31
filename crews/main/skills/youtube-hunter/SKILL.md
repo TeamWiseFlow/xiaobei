@@ -32,12 +32,18 @@ youtube-hunter methods
 
 fetch 保存 `note.json`，返回真实 `video_paths`、`audio_paths`、`media_paths`。下载的视频轨没有声音，音频轨是独立文件；交给 `viral-chaser` 时同时传本次 `video_paths[0]` 和 `audio_paths[0]`，不猜文件名、不把静音视频当成无口播。媒体采用分段下载，年龄限制、会员专享及人机验证可能失败，停止本次采样，不自动换浏览器或出口。直播 listen 轮询服务端消息，不含开始监听前的历史；需要近期消息用 live history。Super Chat 等事件只作为读取样本。
 
+失败后重试同一作品、账号和输出目录，可复用已校验且能确认属于同一媒体的分段。媒体版本或格式变化、缺少稳定身份时重新下载。只在音频和视频两轨均验证完成后交付成品目录；后续分析始终使用返回路径，不拼接或猜测文件名。同一作品重复并发下载返回忙碌，等待原任务结束后再处理。
+
 ## 登录与出口
 
 登录必须由本技能打开 Camoufox 专属持久 session/profile `youtube`。先执行 `youtube-hunter login --account <alias>`；只有返回窗口 ready、有头、持久身份已确认，才告知用户窗口已打开。等用户在该窗口手动完成 Google/YouTube 登录后，执行 `youtube-hunter export --account <alias>`（别名 login-confirm），再 `youtube-hunter check --account <alias>`。窗口检查用 login-status，不从 profile 数据库或其他浏览器拼 Cookie。
 
-export 先在隔离状态目录导入并在线核验用户，再替换此 alias；失败保留旧会话和窗口，成功关闭窗口。需要 SAPISID 或 __Secure-3PAPISID 及同次完整 HttpOnly 会话，不能只用 document.cookie。Google 可能轮换会话 Cookie；关闭成功导出的窗口，不在该窗口退出账号，失效后重新登录导出，不盲目重试。多账号显式传 `--account`。
+export 先在隔离状态目录导入并在线核验用户，再替换此 alias；失败保留旧会话和窗口，成功默认关闭窗口。需要继续在 Studio 手工操作时使用 `youtube-hunter export --keep-browser --account <alias>`（login-confirm 同样支持），保留原窗口。默认关闭不影响 youtube-publish 按原 profile 启动自己的发布会话；保留的窗口仍由用户操作，自动发布不会接管。
+
+登录校验通过后，若 `youtube-publish` 仅返回 `STUDIO_ACTION_REQUIRED`、底层诊断为 `RISK_CONTROL`，按其 Studio 续接流程处理，不要仅为此重新登录或反复 export。这表示自动上传未取得操作凭据，不能据此判断已登录账号认证失败或无法网页发布；实际 `AUTH_EXPIRED`、身份不符或页面验证要求另行处理。
+
+需要 SAPISID 或 __Secure-3PAPISID 及同次完整 HttpOnly 会话，不能只用 document.cookie。Google 可能轮换会话 Cookie；网页操作后再次 export 再做登录态读取，或用 `youtube-publish reconcile` 在结案时自动刷新。保留窗口时返回 `browser_kept_open:true`，提示后续需要再次导出。不在该窗口退出账号，失效后从原窗口重新导出，不盲目重试。多账号显式传 `--account`，可放子命令前后；`--help` 显示帮助。
 
 代理使用 `PLATFORM_API_YOUTUBE_PROXY`，其次 `PLATFORM_API_PROXY`，再按专属 Camoufox 配置选择；空变量表示直连，不隐式读取 HTTP(S)_PROXY。浏览器登录需 HTTP(S) 出口。会话与错误处理见 [运行库说明](../platform-runtime/references/login.md)。
 
-自己频道视频/私享与草稿列表及指标回填使用 `expert-youtube` 的 youtube-engagement；评论、点赞、稍后观看、订阅和直播发言使用 expert-bd。自动发布/删除视频、资料修改、私信和送礼支付未接入，不通过 call 绕过。
+自己频道视频/私享与草稿列表及指标回填使用 `expert-youtube` 的 youtube-engagement；视频上传发布、定时、封面与标签设置和删除使用其 youtube-publish。评论、点赞、稍后观看、订阅和直播发言使用 expert-bd。资料修改、私信和送礼支付未接入，不通过 call 绕过。

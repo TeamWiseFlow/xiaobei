@@ -25,9 +25,10 @@ metadata:
 |--------|--------|---------|-----------|
 | 1 | 火山豆包语音合成 2.0 | `VOLC_TTS_APP_ID`+`VOLC_TTS_ACCESS_KEY`（旧双头）或 `VOLC_TTS_APP_KEY`（新单头） | `seed-tts-2.0`（克隆音色 `S_xxx` 自动路由 `seed-icl-2.0`） |
 | 2 | 百炼业务空间 | `WORKSPACE_ID` + `MODELSTUDIO_API_KEY`/`DASHSCOPE_API_KEY` | `qwen-audio-3.1-tts-plus` → `qwen-audio-3.1-tts-flash` → `qwen-audio-3.0-tts-plus` → `qwen-audio-3.0-tts-flash` |
-| 3 | 百炼 agent plan | `AWK_API_KEY`（token-plan 端点） | `qwen-audio-3.0-tts-plus` → `qwen-audio-3.0-tts-flash`，以账号模型权限为准 |
+| 3 | 百炼 agent plan | `AWK_API_KEY`（token-plan 端点） | 仅 `qwen-audio-3.0-tts-plus` |
 
 - 候选链仅在服务明确返回模型不存在/不可用时使用；`--model` 显式指定后锁定模型。`AllocationQuota.FreeTierOnly` 属额度/付费限制，401/InvalidApiKey 属认证，模型不支持、429限频、网络与服务错误分别报告；不因403盲重登或遍历模型。
+- Agent Plan 不回退 TTS Flash，也不调用3.1 TTS。显式 `--model`、音色档案和新建音色的 `--target-model` 均须为 `qwen-audio-3.0-tts-plus`；不兼容时停止，不自动换模型或音色。业务空间候选链照上表使用。
 - 默认音色：3.1 Plus 为 `longanlingxin_v3.1`，3.1 Flash 为 `longanhuan_v3.1`，3.0 Plus 为 `longanlingxin`，3.0 Flash 为 `longanhuan_v3.6`。显式音色必须同时指定匹配的 `--model`；跨供应商音色直接拒绝，不自动换声。已有音色档案继续锁定原模型，不自动升级。
 - 日志打印当前 `route` 和 `fallback`。默认不跨通路回退；仅在用户已有授权时加 `--fallback-platform agent-plan`，workspace 额度错误后使用现有 AWK_API_KEY 尝试一次，须显式锁定 model/voice，保持语速等参数。绑定音色档案不允许跨通路。失败即停止，不充值、不修改计费；不确定授权时先报告分类与可选通路。
 - 格式映射：火山 `ogg_opus` 在百炼自动转 `opus`；百炼不支持 32000 采样率。
@@ -71,7 +72,7 @@ awk-tts --text "..." --enable-subtitle --output ./assets/audio/narration.mp3
 | `--text` | — | Text to synthesize. Required unless `--text-file` or `fragment_dir` is set |
 | `--text-file` | — | UTF-8 text file to synthesize. Must be relative and under `scripts`, `assets`, `tmp`, `output_videos`, `fragments`, or `<platform>/outputs/` |
 | `--voice` | 火山 `zh_female_shuangkuaisisi_uranus_bigtts` / 业务空间 `longanlingxin_v3.1` / Plan `longanlingxin` | 音色 ID（按路由到的供应商选默认） |
-| `--model` | — | 百炼模型 ID（显式指定关闭候选链 fallback；火山模式忽略） |
+| `--model` | — | 百炼模型 ID（显式指定关闭候选链 fallback；Plan 仅支持 qwen-audio-3.0-tts-plus；火山模式忽略） |
 | `--fallback-platform agent-plan` | off | 明确授权 workspace 额度错误后转现有 Plan 一次；必须显式锁定模型和音色 |
 | `--diagnostics` | — | 脱敏事件摘要路径：记录状态、事件类型、request_id、字节数，不含密钥/正文/URL/音频内容 |
 | `--format` | `mp3` | Audio format: `mp3`, `pcm`, `wav`, `opus`（火山另收 `ogg_opus`，百炼自动映射为 `opus`） |
@@ -166,7 +167,7 @@ Fragment 工作流模式下，脚本读 `tts_requirement.md`、抽 `## 配音文
 
 合成后自动跑 ASR 自检（除非 `--no-asr-check`）：
 
-1. 复用公共 `skills/_shared/asr.py`：火山录音文件极速版（`VOLC_ASR_*` 在即启用）→ 百炼业务空间 → Agent Plan，某家失败继续尝试下一家。业务空间模型按 `qwen-audio-3.1-asr-flash` → `qwen-audio-3.0-asr-flash` 尝试，Plan 保留 `qwen-audio-3.0-asr-flash`。`BAILIAN_ASR_MODEL` 显式指定后关闭百炼模型回退。
+1. 复用公共 `skills/_shared/asr.py`：火山录音文件极速版（`VOLC_ASR_*` 在即启用）→ 百炼业务空间 → Agent Plan，某家失败继续尝试下一家。业务空间模型按 `qwen-audio-3.1-asr-flash` → `qwen-audio-3.0-asr-flash` 尝试，Plan 仅支持 `qwen-audio-3.0-asr-flash`。`BAILIAN_ASR_MODEL` 显式指定后关闭百炼模型回退；若指定其他模型，Plan 在请求前报不支持，不覆盖该设置，也不发送不可用模型请求。
 2. 清洗标点空白后做序敏感相似度比对（中英文统一）
 3. 阈值 **0.5**——实测 0.5 已够实用质量；过高阈值会假阴性
 4. 结果打印 `PASS` / `WARN`，不 abort
@@ -185,7 +186,7 @@ ASR 凭据全部未配置时跳过自检；全部后端失败时打印警告，�
 | `AWK_API_KEY` | 百炼 agent plan（token-plan 端点；业务空间凭据也缺失时启用） |
 | `VOLC_ASR_APP_ID` + `VOLC_ASR_ACCESS_KEY` / `VOLC_ASR_APP_KEY` | ASR 自检火山凭据 |
 | `VOLC_ASR_RESOURCE_ID` | Optional ASR 资源 ID override，默认 `volc.bigasr.auc_turbo` |
-| `BAILIAN_ASR_MODEL` | Optional 百炼 ASR 模型 override；设置后关闭模型回退。业务空间默认 3.1 Flash → 3.0 Flash，Plan 默认 3.0 Flash |
+| `BAILIAN_ASR_MODEL` | Optional 百炼 ASR 模型 override；设置后关闭模型回退。业务空间默认 3.1 Flash → 3.0 Flash；Plan 仅支持 qwen-audio-3.0-asr-flash，其他显式模型直接报不支持 |
 
 ## 声音复刻与音色设计
 
@@ -214,7 +215,7 @@ awk-tts --voice-profile /absolute/voices/clone/voice.json --text-file /absolute/
 
 - 火山复刻/设计使用现有 `VOLC_TTS_APP_ID` + `VOLC_TTS_ACCESS_KEY` 或 `VOLC_TTS_APP_KEY`，不是 `VOLC_SEEDANCE_API_KEY`。旧鉴权在音色接口用 `X-Api-App-Key`，在合成接口用 `X-Api-App-Id`。`--speaker-id` 也可由 `VOLC_TTS_SPEAKER_ID` 配置。使用确认可覆盖的音色槽位；工具不购买槽位、不自动启用后付费自定义 ID。
 - 火山文本设计描述最多200字，试听文本最多300字；当前 CLI 提供文本设计。设计/复刻通过后用 `seed-icl-2.0` 合成，新版训练返回的 model_type=5 会保存在档案并在合成时使用。
-- 百炼使用 `voice-enrollment`，业务空间默认绑定 `qwen-audio-3.1-tts-plus`，Plan 默认仍为 `qwen-audio-3.0-tts-plus`；也可显式指定支持的 `--target-model`。`--name` 1–10位英文字母/数字；描述1–500字符，试听文本15–200字符。
+- 百炼使用 `voice-enrollment`，业务空间默认绑定 `qwen-audio-3.1-tts-plus`，也可显式指定支持的 `--target-model`；Plan 仅支持绑定 `qwen-audio-3.0-tts-plus`。`--name` 1–10位英文字母/数字；描述1–500字符，试听文本15–200字符。
 - 复刻 CLI 接收10–20秒、<10MB的 WAV/MP3/M4A 清晰单人音频，提供文件或 HTTP(S) URL 均可。火山直接传 Base64；百炼使用模型绑定的临时上传。URL 会先下载校验，确保上传的是已核验样本。
 - `voice-design` 保存试听文件，`voice-clone` 保存音色档案；火山返回试听 URL 时立即下载。只有远端状态可用才将档案标为 OK；创建状态不确定时保留记录，先查询，勿自动重复消耗创建/训练次数。
 - 试听确认清晰度、音色、语气后再用于全稿。复刻声与设计声均是合成声音，不能承诺等同真人原录音或保证通过平台检测。deck-talk 已有用户原录音时优先原声，不主动替换。

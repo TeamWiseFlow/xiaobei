@@ -1,37 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""wx_mp_hunter.py — 微信公众号文章抓取 CLI。
+"""wx_mp_hunter.py — 读取用户提供的微信公众号链接。
 
-两条独立工作流：
+fetch：通过 HTTP 获取文章正文与图片，不需要客户端登录态。
+homepage：使用 Camoufox 临时会话采集主页、专题页或合集内的文章链接。
+不提供公众号名称搜索、微信客户端数据读取或消息监听。
 
-1. **单篇 fetch**：用微信客户端 UA（``MicroMessenger``）+ 完整浏览器 headers
-   + ``httpx follow_redirects`` 直访 ``mp.weixin.qq.com`` 文章长链。腾讯风控对该
-   UA 直接放行（302 → ``&nwr_flag=1#wechat_redirect`` → 正文），无需 cookie /
-   captcha / 登录态。
-
-2. **账号 posts-list**：从本机微信客户端容器的 biz 消息库（SQLCipher 加密 +
-   Zstd 压缩）扫 49 号文章消息，支持过去 N 小时或最新 N 条，按账号白名单
-   过滤、按 url 去重。
-   仅能拿到容器客户端已登录微信账号**已关注**的公众号推送。
-
-3. **专题页流程（mp/homepage）**：camoufox-cli 无头浏览器打开专题页，
-   完整滚动 + 分类 tab 采集 ``mp.weixin.qq.com/s`` 文章链接，再逐篇走 fetch。
-   仅此流程需要 ``wx_mp`` session 登录态（在 camoufox profile 里就位即可，
-   失效时走 login + login-confirm 重登）。
-
-环境变量（仅 posts-list 用到）：
-    WX_BIZ_CONTAINER        微信客户端容器名（默认 ``mimicwx-linux``）
-    WX_BIZ_USER_DIR         容器内微信用户数据根目录
-    WX_BIZ_KEYS_FILE        容器内密钥文件路径
-    WX_BIZ_DB_REL           biz 消息库在用户数据根目录下的相对路径
-                            （默认 ``db_storage/message/biz_message_0.db``）
-    WX_BIZ_DB_KEY_NAME      密钥文件里 biz 库对应的 key 名
-                            （默认 ``message/biz_message_0.db``）
-
-退出码：
-    0  成功
-    1  通用错误（参数错 / 找不到 row / 网络错）
-    2  session 失效（仅 login/login-confirm/专题页流程可能返回）
+退出码：0 成功，1 抓取失败，2 参数错误。
 """
 
 from __future__ import annotations
@@ -42,22 +17,24 @@ import hashlib
 import json
 import os
 import re
-import shutil
-import sqlite3
 import subprocess
 import sys
-import tempfile
 import time
 from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlsplit, urlunsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[5] / "browser/bridge"))
+from xiaobei_browser import run_cli
+
 
 try:
     import httpx
 except ImportError:
     sys.stderr.write(
-        "error: httpx not installed. Run `pip install httpx zstandard sqlcipher3`\n"
+        "error: httpx not installed. 请通过小贝统一安装器修复依赖。\n"
     )
     sys.exit(1)
 
@@ -67,25 +44,8 @@ except ImportError:
 MP_BASE = "https://mp.weixin.qq.com"
 
 # camoufox-cli 二进制（homepage 专题页流程用临时 session，不绑持久化 profile）
-CAMOUFOX_BIN = os.environ.get("CAMOUFOX_CLI", "camoufox-cli")
 # homepage 流程用的临时 session 名（一次性，不持久化登录态）
 HOMEPAGE_SESSION = "wx_mp_hunter_homepage"
-
-# ── biz 消息库扫库常量 ───────────────────────────────────────────────────────
-# 依赖本机微信客户端容器（MimicWX-Linux 镜像）。容器名可 override，
-# 其余路径全部硬编码/自动探测（复刻 MimicWX-Linux 的 find_db_dir 逻辑）。
-WX_BIZ_CONTAINER = os.environ.get("WX_BIZ_CONTAINER", "mimicwx-linux")
-
-# 硬编码常量（由 MimicWX-Linux 镜像布局和微信客户端数据库约定决定，不让用户配置）
-WX_BIZ_KEYS_FILE = "/home/wechat/.xwechat/wechat_keys.json"
-WX_BIZ_KEYS_FILE_COMPAT = "/tmp/wechat_keys.json"
-WX_BIZ_DB_REL = "db_storage/message/biz_message_0.db"
-WX_BIZ_DB_KEY_NAME = "message/biz_message_0.db"
-
-# MimicWX-Linux 用户数据目录的搜索根（由 Dockerfile 里 `useradd -m wechat` 决定）
-WX_BIZ_XWECHAT_ROOT = "/home/wechat/Documents/xwechat_files"
-# 旧路径兜底
-WX_BIZ_OLD_DATA_ROOT = "/home/wechat/.local/share/weixin/data"
 
 # ── 单篇 fetch：微信客户端 UA 直访 ──────────────────────────────────────────
 
@@ -115,321 +75,6 @@ def print_json(data: Any) -> None:
 def err_exit(msg: str, code: int = 1) -> None:
     print_json({"ok": False, "error": msg})
     sys.exit(code)
-
-
-def positive_int(value: str) -> int:
-    parsed = int(value)
-    if parsed < 1:
-        raise argparse.ArgumentTypeError("必须为正整数")
-    return parsed
-
-
-# ── biz 消息库扫库 ───────────────────────────────────────────────────────────
-
-def _require_biz_container_env() -> str:
-    """posts-list 才检查容器环境是否就位；普通 fetch 不检查。
-
-    返回自动探测到的 user_dir（wxid 那层目录，即 db_storage 的父目录）。
-    失败直接 err_exit 报清晰错误。
-
-    探测逻辑复刻 MimicWX-Linux 的 ``find_db_dir``：
-    - 主搜索根：``/home/wechat/Documents/xwechat_files/*``（遍历所有子目录，不限定 ``wxid_*``）
-    - 旧路径兜底：``/home/wechat/.local/share/weixin/data/db_storage``
-    - 多账号场景取 ``db_storage/message`` mtime 最新的那个（最近活跃账号）
-    """
-    # 1. 校验容器可达
-    try:
-        _docker_exec(["true"], timeout=10.0)
-    except RuntimeError:
-        err_exit(
-            f"容器 {WX_BIZ_CONTAINER} 不可达：posts-list 依赖本机运行的微信客户端容器，"
-            f"请确认容器已启动（docker ps | grep {WX_BIZ_CONTAINER}）"
-        )
-
-    # 2. 自动探测 user_dir（复刻 MimicWX-Linux find_db_dir）
-    probe_script = (
-        "import os, time\n"
-        "candidates = []\n"
-        f"root = {WX_BIZ_XWECHAT_ROOT!r}\n"
-        "if os.path.isdir(root):\n"
-        "    for entry in os.listdir(root):\n"
-        "        db_storage = os.path.join(root, entry, 'db_storage')\n"
-        "        if os.path.isdir(db_storage):\n"
-        "            msg_dir = os.path.join(db_storage, 'message')\n"
-        "            try:\n"
-        "                mtime = os.path.getmtime(msg_dir)\n"
-        "            except OSError:\n"
-        "                mtime = 0\n"
-        "            candidates.append((db_storage, mtime))\n"
-        f"old = {WX_BIZ_OLD_DATA_ROOT!r}\n"
-        "if os.path.isdir(old):\n"
-        "    db_storage = os.path.join(old, 'db_storage')\n"
-        "    if os.path.isdir(db_storage):\n"
-        "        try:\n"
-        "            mtime = os.path.getmtime(os.path.join(db_storage, 'message'))\n"
-        "        except OSError:\n"
-        "            mtime = 0\n"
-        "        candidates.append((db_storage, mtime))\n"
-        "if not candidates:\n"
-        "    raise SystemExit('no db_storage found')\n"
-        "candidates.sort(key=lambda x: x[1], reverse=True)\n"
-        "print(os.path.dirname(candidates[0][0]))\n"
-    )
-    try:
-        out = _docker_exec(["python3", "-c", probe_script], timeout=15.0)
-        user_dir = out.decode("utf-8", errors="replace").strip()
-        if not user_dir:
-            raise RuntimeError("probe returned empty user_dir")
-        return user_dir
-    except RuntimeError as e:
-        err_exit(
-            f"自动探测用户数据目录失败：{e}\n"
-            f"请确认容器 {WX_BIZ_CONTAINER} 内已登录微信账号、"
-            f"且 {WX_BIZ_XWECHAT_ROOT} 下存在带 db_storage 的账号目录"
-        )
-
-
-def _docker_exec(args: list[str], timeout: float = 30.0) -> bytes:
-    cmd = ["docker", "exec", WX_BIZ_CONTAINER] + args
-    proc = subprocess.run(cmd, capture_output=True, timeout=timeout, check=False)
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"docker exec failed (rc={proc.returncode}): "
-            f"{proc.stderr.decode('utf-8', errors='replace')}"
-        )
-    return proc.stdout
-
-
-def _docker_cp(src: str, dst: str, timeout: float = 60.0) -> None:
-    cmd = ["docker", "cp", f"{WX_BIZ_CONTAINER}:{src}", dst]
-    proc = subprocess.run(cmd, capture_output=True, timeout=timeout, check=False)
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"docker cp failed (rc={proc.returncode}): "
-            f"{proc.stderr.decode('utf-8', errors='replace')}"
-        )
-
-
-def _read_biz_db_key() -> str:
-    """从容器内硬编码密钥文件读取 biz 消息库的密钥（hex 字符串）。
-
-    主路径 ``/home/wechat/.xwechat/wechat_keys.json``，失败再试
-    ``/tmp/wechat_keys.json``。从 JSON 里取 ``message/biz_message_0.db``
-    对应的密钥；若 key 不存在，fallback 扫所有 key 找 basename 匹配
-    ``biz_message_0.db`` 的（复刻 MimicWX lookup_db_key 的 fallback 逻辑）。
-    """
-    for keys_path in (WX_BIZ_KEYS_FILE, WX_BIZ_KEYS_FILE_COMPAT):
-        try:
-            raw = _docker_exec(["cat", keys_path])
-            keys = json.loads(raw)
-            # 1. 精确匹配
-            key = keys.get(WX_BIZ_DB_KEY_NAME)
-            if key:
-                return key
-            # 2. basename fallback
-            for k, v in keys.items():
-                if k.endswith("biz_message_0.db"):
-                    return v
-        except RuntimeError:
-            continue
-    raise RuntimeError(
-        f"无法从容器 {WX_BIZ_CONTAINER} 读取 biz 消息库密钥："
-        f"主路径 {WX_BIZ_KEYS_FILE} 和兜底路径 {WX_BIZ_KEYS_FILE_COMPAT} 都失败。"
-        f"请确认容器内微信已登录、extract_key.py 已产出密钥文件。"
-    )
-
-
-def _copy_biz_db(tmp_dir: Path, user_dir: str) -> Path:
-    """从容器拷出 biz 消息库（含 -wal / -shm），返回拷贝后的 .db 路径。
-
-    user_dir 由 ``_require_biz_container_env`` 自动探测得到（wxid 那层目录）。
-    """
-    container_db = os.path.join(user_dir, WX_BIZ_DB_REL)
-    db_name = Path(WX_BIZ_DB_REL).name
-    for suffix in ("", "-wal", "-shm"):
-        src = f"{container_db}{suffix}"
-        try:
-            _docker_cp(src, str(tmp_dir))
-        except RuntimeError:
-            # -wal / -shm 可能不存在，忽略错误
-            if suffix:
-                continue
-            raise
-    return tmp_dir / db_name
-
-
-def _open_sqlcipher(db_path: Path, key_hex: str) -> sqlite3.Connection:
-    """用 sqlcipher3 打开加密的 biz 消息库。cipher_compatibility = 4。"""
-    try:
-        import sqlcipher3  # type: ignore
-    except ImportError:
-        err_exit(
-            "sqlcipher3 未安装。请运行 `pip install sqlcipher3`，"
-            "系统需有 libsqlcipher-dev"
-        )
-
-    conn = sqlcipher3.connect(str(db_path))
-    cur = conn.cursor()
-    cur.execute(f"PRAGMA key = \"x'{key_hex}'\";")
-    cur.execute("PRAGMA cipher_compatibility = 4;")
-    try:
-        cur.execute("SELECT count(*) FROM sqlite_master;")
-        cur.fetchone()
-    except sqlcipher3.DatabaseError as e:
-        conn.close()
-        raise RuntimeError(f"sqlcipher open failed: {e}") from e
-    return conn
-
-
-def _zstd_decompress(data: bytes) -> bytes:
-    """Zstd 解压（魔数 ``\\x28\\xb5\\x2f\\xfd``）。"""
-    if not data:
-        return b""
-    try:
-        import zstandard  # type: ignore
-    except ImportError:
-        err_exit("zstandard 未安装。请运行 `pip install zstandard`")
-    dctx = zstandard.ZstdDecompressor()
-    return dctx.decompress(data)
-
-
-# 49 号文章消息 XML 字段提取正则
-_RE_TITLE = re.compile(r"<title><!\[CDATA\[(.*?)\]\]></title>", re.DOTALL)
-_RE_URL = re.compile(r"<url><!\[CDATA\[(.*?)\]\]></url>", re.DOTALL)
-_RE_AUTHOR = re.compile(r"<name><!\[CDATA\[(.*?)\]\]></name>", re.DOTALL)
-_RE_PUB_TIME = re.compile(r"<pub_time>(\d+)</pub_time>", re.DOTALL)
-_RE_COVER = re.compile(r"<cover><!\[CDATA\[(.*?)\]\]></cover>", re.DOTALL)
-
-
-def _parse_49_message(content_bytes: bytes) -> Optional[dict[str, Any]]:
-    """解析 49 号文章消息的 message_content（Zstd 压缩的 appmsg XML）。
-
-    返回 dict: ``{title, url, author, publish_time(YYYY-MM-DD), cover}`` 或 None。
-    """
-    if not content_bytes:
-        return None
-    if not content_bytes.startswith(b"\x28\xb5\x2f\xfd"):
-        return None
-    try:
-        xml = _zstd_decompress(content_bytes).decode("utf-8", errors="replace")
-    except Exception:
-        return None
-
-    title_m = _RE_TITLE.search(xml)
-    url_m = _RE_URL.search(xml)
-    if not title_m or not url_m:
-        return None
-    title = title_m.group(1).strip()
-    url = url_m.group(1).strip()
-    if not title or not url:
-        return None
-
-    author_m = _RE_AUTHOR.search(xml)
-    author = author_m.group(1).strip() if author_m else ""
-
-    pub_m = _RE_PUB_TIME.search(xml)
-    publish_time = ""
-    if pub_m:
-        try:
-            ts = int(pub_m.group(1))
-            publish_time = datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
-        except (ValueError, OSError):
-            publish_time = ""
-
-    cover_m = _RE_COVER.search(xml)
-    cover = cover_m.group(1).strip() if cover_m else ""
-
-    return {
-        "title": title,
-        "url": url,
-        "author": author,
-        "publish_time": publish_time,
-        "cover": cover,
-    }
-
-
-def _scan_biz_messages(
-    limit_hours: Optional[int],
-    account_whitelist: Optional[set[str]] = None,
-    recent_limit: Optional[int] = None,
-) -> list[dict[str, Any]]:
-    """扫描 biz 消息库，返回时间窗口或最近 N 条 49 号文章消息。
-
-    Args:
-        limit_hours: 时间窗口（小时）；recent 模式传 None
-        account_whitelist: 公众号白名单（公众号名，即 author）。
-            若为 None 则返回全部；若非空则只保留 author 在白名单内的消息。
-        recent_limit: recent 模式保留的最新消息条数；非 recent 模式传 None
-
-    Returns:
-        List[Dict]，每个 dict 含 title/url/author/publish_time/cover。
-        按消息接收时间倒序，已按 url 去重。
-    """
-    cutoff_ts = 0 if limit_hours is None else time.time() - limit_hours * 3600
-    results: list[dict[str, Any]] = []
-    url_indexes: dict[str, int] = {}
-
-    # 自动探测 user_dir（校验容器可达 + 复刻 MimicWX find_db_dir）
-    user_dir = _require_biz_container_env()
-
-    tmp_dir = Path(tempfile.mkdtemp(prefix="bizscan_"))
-    try:
-        key_hex = _read_biz_db_key()
-        db_path = _copy_biz_db(tmp_dir, user_dir)
-        conn = _open_sqlcipher(db_path, key_hex)
-        try:
-            cur = conn.cursor()
-            cur.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Msg_%';"
-            )
-            table_names = [row[0] for row in cur.fetchall()]
-
-            for tbl in table_names:
-                sql = (
-                    f'SELECT local_id, create_time, message_content FROM "{tbl}" '
-                    f"WHERE (local_type & 0xFFFF) = 49 AND create_time > ? "
-                    f"ORDER BY create_time DESC;"
-                )
-                try:
-                    cur.execute(sql, (cutoff_ts,))
-                except sqlite3.DatabaseError:
-                    continue
-
-                for _local_id, _create_time, content_bytes in cur.fetchall():
-                    if not isinstance(content_bytes, (bytes, bytearray, memoryview)):
-                        continue
-                    msg = _parse_49_message(bytes(content_bytes))
-                    if not msg:
-                        continue
-                    if account_whitelist and msg["author"] not in account_whitelist:
-                        continue
-                    msg["_message_time"] = int(_create_time)
-                    existing_index = url_indexes.get(msg["url"])
-                    if existing_index is None:
-                        url_indexes[msg["url"]] = len(results)
-                        results.append(msg)
-                    elif msg["_message_time"] > results[existing_index]["_message_time"]:
-                        results[existing_index] = msg
-        finally:
-            conn.close()
-    except Exception as e:
-        sys.stderr.write(f"warning: scan biz db failed: {e}\n")
-    finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
-
-    return _sort_and_limit_recent_messages(results, recent_limit)
-
-
-def _sort_and_limit_recent_messages(
-    messages: list[dict[str, Any]],
-    recent_limit: Optional[int],
-) -> list[dict[str, Any]]:
-    messages.sort(key=lambda msg: msg["_message_time"], reverse=True)
-    if recent_limit is not None:
-        messages = messages[:recent_limit]
-    for msg in messages:
-        msg.pop("_message_time", None)
-    return messages
 
 
 # ── 单篇 fetch：MicroMessenger UA 直访 ──────────────────────────────────────
@@ -908,6 +553,24 @@ def _extract_article_fields(html: str) -> dict[str, Any]:
     return result
 
 
+def _validated_weixin_url(url: str, *, homepage: bool = False) -> str:
+    """只接受公开微信文章或目录链接，在任何 HTTP / 浏览器操作前校验。"""
+    kind = "homepage/album" if homepage else "article"
+    try:
+        parsed = urlsplit(_clean_weixin_url(url.strip()))
+    except ValueError:
+        err_exit(f"invalid WeChat {kind} URL")
+    if parsed.scheme not in {"http", "https"} or parsed.netloc.lower() != "mp.weixin.qq.com":
+        err_exit(f"not a mp.weixin.qq.com {kind} URL")
+    if homepage:
+        valid_path = parsed.path in {"/mp/homepage", "/mp/appmsgalbum"}
+    else:
+        valid_path = parsed.path == "/s" or parsed.path.startswith("/s/")
+    if not valid_path:
+        err_exit(f"not a mp.weixin.qq.com {kind} URL")
+    return urlunsplit(("https", "mp.weixin.qq.com", parsed.path, parsed.query, parsed.fragment))
+
+
 def _clean_weixin_url(url: str) -> str:
     """清理微信 URL，将转义字符替换为正常字符（metadata description 里的链接是转义形态）。"""
     replacements = {
@@ -1033,8 +696,7 @@ def _rewrite_md_images(
 
 def _camoufox(args: list[str], timeout: int = 60) -> subprocess.CompletedProcess:
     """homepage 流程用临时 session（不绑持久化 profile，不需要登录态）。"""
-    cmd = [CAMOUFOX_BIN, "--session", HOMEPAGE_SESSION, "--json"] + args
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    return run_cli(["--session", HOMEPAGE_SESSION, "--ephemeral", "--json", *args], timeout=timeout)
 
 
 def _camoufox_eval(expr: str, timeout: int = 60) -> Any:
@@ -1069,13 +731,7 @@ async def cmd_fetch(args: argparse.Namespace) -> int:
 
     无需登录态、无需 cookie、无需 camoufox。
     """
-    url = args.url
-    # http 升 https
-    if url.startswith("http://mp.weixin.qq.com/"):
-        url = "https://" + url[len("http://"):]
-
-    if not (url.startswith("https://mp.weixin.qq.com/") or url.startswith("http://mp.weixin.qq.com/")):
-        err_exit(f"not a mp.weixin.qq.com url: {url}")
+    url = _validated_weixin_url(args.url)
 
     html, resp = await fetch_wx_article_html(url)
     if html is None:
@@ -1135,72 +791,10 @@ async def cmd_fetch(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_posts_list(args: argparse.Namespace) -> int:
-    """扫 biz 消息库拿时间窗口或最近 N 条文章推送列表。
-
-    仅能拿到容器客户端已登录微信账号**已关注**的公众号推送。扫不到某账号
-    时提示用户可能是未关注 / 该账号在此时间窗口内未发布。
-    """
-    recent_mode = args.recent is not None
-    limit_hours = None if recent_mode else args.hours
-    accounts_arg = args.accounts
-
-    whitelist: Optional[set[str]] = None
-    if accounts_arg:
-        whitelist = {a.strip() for a in accounts_arg.split(",") if a.strip()}
-
-    posts = _scan_biz_messages(limit_hours, whitelist, args.recent)
-
-    # 健康度诊断：用户指定但未命中的账号
-    missing_accounts: list[str] = []
-    if whitelist:
-        hit_authors = {p["author"] for p in posts if p.get("author")}
-        missing_accounts = sorted(whitelist - hit_authors)
-
-    result: dict[str, Any] = {
-        "ok": True,
-        "mode": "recent" if recent_mode else "hours",
-        "total": len(posts),
-        "posts": posts,
-    }
-    if recent_mode:
-        result["recent_limit"] = args.recent
-    else:
-        result["limit_hours"] = limit_hours
-    if missing_accounts:
-        result["missing_accounts"] = missing_accounts
-        if recent_mode:
-            result["hint"] = (
-                f"以下账号未出现在最近 {args.recent} 条文章中（共 {len(missing_accounts)} 个）："
-                f"{'、'.join(missing_accounts)}。"
-                f"可能是本机微信客户端未关注该公众号、近期未收到推送，或其消息被更新推送挤出前 {args.recent} 条。"
-            )
-        else:
-            result["hint"] = (
-                f"以下账号过去 {limit_hours}h 未在消息库中扫到文章（共 {len(missing_accounts)} 个）："
-                f"{'、'.join(missing_accounts)}。"
-                f"可能是该公众号在此时间窗口内未发布，也可能是本机微信客户端未关注该公众号。"
-                f"若需稳定接收该公众号推送，请确认本机微信客户端已关注该公众号。"
-            )
-
-    print_json(result)
-    return 0
-
-
-# ── 登录流程（camoufox，不导出 cookie/UA/token）─────────────────────────────
-#
-# 仅专题页流程需要 wx_mp session 登录态。登录就位后登录态在 camoufox profile
-# 里就位即可，不再导出 cookie/UA/token 落中央存储。
-# 与 wx-mp-engagement 共用同一 wx_mp 持久化 session（同名约定共享 profile）。
-
-# ── 专题页流程（mp/homepage）────────────────────────────────────────────────
-#
-# 用 camoufox-cli 无头打开 mp/homepage 专题页，完整滚动 + 分类 tab 采集
-# mp.weixin.qq.com/s 文章链接，再对单篇链接走 fetch 抓全文。
-# 仅此流程需要 wx_mp session 登录态（失效走 login + login-confirm 重登）。
+# ── 主页、专题页与合集：临时浏览器会话 ──────────────────────────────
 
 async def cmd_homepage(args: argparse.Namespace) -> int:
-    """采集 mp/homepage 专题页的全部文章链接。
+    """采集用户提供的主页、专题页或合集中的文章链接。
 
     流程：
     1. camoufox 打开专题页（headless session）
@@ -1208,12 +802,10 @@ async def cmd_homepage(args: argparse.Namespace) -> int:
     3. 查找分类 tab（常见 class：.jsCate），对每个分类逐个点击 + 滚动 + 提取链接
     4. 合并顶部推荐与各分类结果，按 URL 去重
 
-    输出 JSON：``{ok, total, links: [{title, url}], session: "wx_mp"}``。
+    输出 JSON 含 ``ok, total, links: [{title, url}], session``，session 为临时会话名。
     后续对每个链接走 ``fetch <url>`` 抓全文。
     """
-    url = args.url
-    if "mp/homepage" not in url:
-        err_exit(f"not a mp/homepage url: {url}")
+    url = _validated_weixin_url(args.url, homepage=True)
 
     # 打开专题页
     r = _camoufox(["open", url], timeout=60)
@@ -1350,26 +942,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_fetch.set_defaults(func=cmd_fetch)
 
-    # posts-list
-    p_pl = sub.add_parser("posts-list", help="扫消息库拿时间窗口或最近 N 条文章推送列表")
-    mode_group = p_pl.add_mutually_exclusive_group()
-    mode_group.add_argument(
-        "--hours", type=positive_int, default=24,
-        help="时间窗口模式：取过去 N 小时（默认 24）",
-    )
-    mode_group.add_argument(
-        "--recent", type=positive_int, metavar="N",
-        help="最近发布模式：取消息库中最新 N 条",
-    )
-    p_pl.add_argument(
-        "--accounts", default="",
-        help="公众号名白名单，逗号分隔；不传则返回全部",
-    )
-    p_pl.set_defaults(func=cmd_posts_list)
-
     # homepage（专题页流程）
-    p_hp = sub.add_parser("homepage", help="采集 mp/homepage 专题页文章链接")
-    p_hp.add_argument("url", help="mp.weixin.qq.com/mp/homepage URL")
+    p_hp = sub.add_parser("homepage", help="采集主页、专题页或合集中的文章链接")
+    p_hp.add_argument("url", help="mp.weixin.qq.com/mp/homepage 或 /mp/appmsgalbum URL")
     p_hp.set_defaults(func=cmd_homepage)
 
     return p

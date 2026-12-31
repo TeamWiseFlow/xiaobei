@@ -57,7 +57,14 @@ export async function recordAwadaSystemEvent(
 export async function listAwadaSystemEvents(
   accountId: string,
   lane: string,
-  options: { type?: string; operationId?: string; limit?: number } = {},
+  options: {
+    type?: string;
+    operationId?: string;
+    eventId?: string;
+    senderId?: string;
+    channelId?: string;
+    limit?: number;
+  } = {},
 ) {
   const rows = await eventStore(accountId).entries();
   return rows
@@ -66,7 +73,17 @@ export async function listAwadaSystemEvents(
     .filter(
       (event) =>
         (!options.type || event.type === options.type) &&
-        (!options.operationId || event.meta.operation_id === options.operationId),
+        (!options.operationId || event.meta.operation_id === options.operationId) &&
+        (!options.eventId ||
+          event.event_id === options.eventId ||
+          event.correlation_id === options.eventId) &&
+        (!options.senderId ||
+          (event.type === "MESSAGE_NEW" &&
+            event.meta.user_id_external === options.senderId &&
+            (!options.channelId ||
+              event.meta.channel_id === options.channelId ||
+              (event.meta.channel_id === "0" &&
+                options.channelId === event.meta.user_id_external)))),
     )
     .sort((a, b) => b.timestamp - a.timestamp)
     .slice(0, Math.min(100, Math.max(1, options.limit ?? 20)));

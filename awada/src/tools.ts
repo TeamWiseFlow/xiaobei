@@ -47,6 +47,12 @@ const Schema = Type.Object({
   requestId: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
   operationId: Type.Optional(Type.String()),
   waitMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 60_000 })),
+  eventId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description: "For events: exact message_id, matched against event_id or correlation_id.",
+    }),
+  ),
   eventType: Type.Optional(
     Type.String({ description: "MESSAGE_NEW, SERVICE_EVENT or OPERATION_RESULT." }),
   ),
@@ -62,7 +68,7 @@ export function registerAwadaTools(api: OpenClawPluginApi): void {
         name: "awada_api",
         label: "Awada Relay V2",
         description:
-          "Discover and call Awada business actions. Use capabilities, then schema for exact params/query/response. Use the same action IDs for every account; the server decides execution support and permissions. operation enqueues a call; result checks execution. Non-owner callers may submit business actions and read receipts owned by their agent session; account-wide results require the owner. drive.send sends an existing drive file or image by targets/fileName/kind. voice.transcribe completes transcription and returns text directly; inbound voice is transcribed automatically. queued/submitted are not successful delivery; unknown must be reconciled without blind resend. events reads service/result callbacks without starting chat turns. Large IDs must be strings.",
+          "Discover and call Awada business actions. Use capabilities, then schema for exact params/query/response. Use the same action IDs for every account; the server decides execution support and permissions. operation enqueues a call; result checks execution. Non-owner callers may submit business actions and read receipts owned by their agent session; account-wide results require the owner. drive.send sends an existing drive file or image by targets/fileName/kind. voice.transcribe completes transcription and returns text directly; inbound voice is transcribed automatically. queued/submitted are not successful delivery; unknown must be reconciled without blind resend. events reads callbacks without starting chat turns; use eventId=message_id and eventType=MESSAGE_NEW to inspect structured inbound content on the current account. Customer text may be in meta.details.spoken/rawSpoken; fileName/filePath are references, not downloaded local attachments. Do not guess missing content, expose internal mechanics to customers, or repeat completed actions. Large IDs must be strings.",
         parameters: Schema,
         execute: async (toolCallId, rawInput, signal) => {
           const input = rawInput as Static<typeof Schema>;
@@ -164,23 +170,14 @@ export function registerAwadaTools(api: OpenClawPluginApi): void {
                 : await getAwadaOperation(credentials, input.operationId, signal);
               break;
             case "events": {
-              const events = await listAwadaSystemEvents(account.accountId, account.lane, {
+              result = await listAwadaSystemEvents(account.accountId, account.lane, {
                 type: input.eventType === "SERVICE_EVENT" ? "PROVIDER_EVENT" : input.eventType,
                 operationId: input.operationId,
+                eventId: input.eventId,
+                senderId: restricted ? ctx.requesterSenderId : undefined,
+                channelId: restricted ? ctx.nativeChannelId : undefined,
                 limit: input.limit,
               });
-              result =
-                ctx.requesterSenderId && ctx.senderIsOwner !== true
-                  ? events.filter(
-                      (event) =>
-                        event.type === "MESSAGE_NEW" &&
-                        event.meta.user_id_external === ctx.requesterSenderId &&
-                        (!ctx.nativeChannelId ||
-                          event.meta.channel_id === ctx.nativeChannelId ||
-                          (event.meta.channel_id === "0" &&
-                            ctx.nativeChannelId === event.meta.user_id_external)),
-                    )
-                  : events;
               break;
             }
             default:

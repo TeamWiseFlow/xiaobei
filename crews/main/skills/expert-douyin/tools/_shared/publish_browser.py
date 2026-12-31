@@ -1,11 +1,21 @@
 """Shared persistent browser transport and cross-tool fail-first lock."""
 import contextlib
-import fcntl
+import getpass
+import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+
+if os.name == 'nt':
+    import msvcrt
+else:
+    import fcntl
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[6] / 'browser/bridge'))
+from xiaobei_browser import run_cli
 
 SESSION = 'douyin'
 UPLOAD_URL = 'https://creator.douyin.com/creator-micro/content/upload?enter_from=dou_web'
@@ -25,11 +35,20 @@ def video_publish_state_path():
 
 @contextlib.contextmanager
 def publish_lock(*, allow_pending_video=False):
-    path = Path(tempfile.gettempdir()) / f'xiaobei-douyin-publication-{os.getuid()}.lock'
-    with path.open('a') as handle:
+    owner = str(os.getuid()) if os.name != 'nt' else hashlib.sha256(getpass.getuser().encode()).hexdigest()[:16]
+    path = Path(tempfile.gettempdir()) / f'xiaobei-douyin-publication-{owner}.lock'
+    with path.open('a+b') as handle:
+        if os.name == 'nt':
+            if not path.stat().st_size:
+                handle.write(b'\0')
+                handle.flush()
+            handle.seek(0)
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+            if os.name == 'nt':
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
             raise RuntimeError('session douyin 正忙,请等待当前操作完成后再试')
         try:
             # A released process lock must not let login/metrics/note close a paused challenge.
@@ -45,18 +64,21 @@ def publish_lock(*, allow_pending_video=False):
                     raise PublicationPending()
             yield
         finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+            if os.name == 'nt':
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(handle, fcntl.LOCK_UN)
 
 class Browser:
     def __init__(self, headed=False):
         self.headed = headed
 
     def command(self, *args, timeout=60):
-        cmd = [os.environ.get('CAMOUFOX_CLI', 'camoufox-cli'), '--session', SESSION,
-               '--persistent', '--json']
+        cmd = ['--session', SESSION, '--persistent', '--json']
         if self.headed:
             cmd.append('--headed')
-        result = subprocess.run(cmd + list(args), capture_output=True, text=True, timeout=timeout)
+        result = run_cli(cmd + list(args), timeout=timeout)
         if result.returncode:
             raise RuntimeError(result.stderr.strip() or result.stdout.strip() or 'camoufox-cli failed')
         envelope = json.loads(result.stdout)

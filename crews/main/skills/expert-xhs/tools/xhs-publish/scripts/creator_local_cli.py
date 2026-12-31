@@ -24,7 +24,8 @@ STATUS_FILE = LOGIN_DIR / "xhs-creator-login-status.json"
 LOCK_FILE = LOGIN_DIR / "xhs-creator-login.lock"
 WORKER_LOG = Path.home() / ".openclaw" / "logs" / "xhs-creator-login.log"
 QR_FILE = Path(os.environ.get("XHS_CREATOR_QR_IMAGE", "/tmp/qr-xhs.png")).expanduser()
-LOGIN_CONFIRM_SETTLE_SECONDS = 8
+LOGIN_CONFIRM_SETTLE_SECONDS = 30
+LOGIN_CONFIRM_MAX_WAIT = 120
 QR_READY_TIMEOUT = 90
 LOGIN_JOB_TIMEOUT = 420
 
@@ -72,7 +73,7 @@ def process_identity(pid: object) -> str | None:
             fields = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()
             return None if fields[0] in {'Z', 'X'} else f'linux:{fields[19]}'
         result = subprocess.run(['ps', '-p', str(pid), '-o', 'stat=', '-o', 'lstart='],
-                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=2)
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=2)
         fields = result.stdout.strip().split(maxsplit=1)
         return fields[1] if result.returncode == 0 and len(fields) == 2 and not fields[0].startswith(('Z', 'X')) else None
     except (OSError, ValueError, TypeError, IndexError, subprocess.TimeoutExpired):
@@ -272,7 +273,8 @@ def worker(run_id: str) -> int:
         if current.get('run_id') != run_id or current.get('state') != 'pending':
             return 1
     try:
-        login_local(commit_guard=lambda: commit_guard(run_id), show_in_terminal=False)
+        login_local(commit_guard=lambda: commit_guard(run_id), show_in_terminal=False,
+                    qr_image_path=qr_path(current))
         state, message = "success", "Creator 本地 HTTP 会话已就位"
     except Exception as exc:
         state, message = "failed", str(exc)[:200]
@@ -312,12 +314,18 @@ def check() -> int:
         return 1
 
 
-def login_confirm() -> int:
+def login_confirm(wait_seconds=LOGIN_CONFIRM_SETTLE_SECONDS) -> int:
     current = refresh_status()
-    deadline = time.monotonic() + LOGIN_CONFIRM_SETTLE_SECONDS
+    run_id = current.get('run_id')
+    remaining = max(0, current['expires_at'] - time.time()) if current.get('state') == 'pending' else 0
+    deadline = time.monotonic() + min(wait_seconds, remaining)
     while current.get("state") == "pending" and time.monotonic() < deadline:
-        time.sleep(0.5)
+        time.sleep(min(0.5, max(0, deadline - time.monotonic())))
         current = refresh_status()
+        if current.get('run_id') != run_id:
+            emit({'ok': False, 'state': 'failed', 'error': 'LOGIN_TASK_CHANGED',
+                  'message': '登录任务已变化，请查询当前任务'})
+            return 1
     if current.get('state') == 'success':
         return check()
     payload, code = result(current)
@@ -332,10 +340,15 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog='xhs-publish', description='Creator 登录与会话管理')
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('login', help='输出扫码图片并保持任务运行，直到登录完成或失败')
-    commands.add_parser('login-confirm', help='查询当前登录任务并验证已完成的会话')
+    confirm_parser = commands.add_parser('login-confirm', help='等待当前登录任务并验证已完成的会话')
+    confirm_parser.add_argument('--wait', type=int, choices=range(LOGIN_CONFIRM_MAX_WAIT + 1),
+                                default=LOGIN_CONFIRM_SETTLE_SECONDS, metavar='0..120',
+                                help='最多等待秒数，默认 30；0 为立即查询，不延长原任务期限')
     commands.add_parser('check', help='验证已保存的 Creator 会话')
     args = parser.parse_args(argv)
     try:
+        if args.command == 'login-confirm':
+            return login_confirm(args.wait)
         return {'login': login, 'login-confirm': login_confirm, 'check': check}[args.command]()
     except Exception as exc:
         emit({'ok': False, 'error': 'LOGIN_COMMAND_FAILED', 'message': str(exc)[:200]})

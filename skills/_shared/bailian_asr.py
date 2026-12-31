@@ -1,7 +1,8 @@
 """bailian_asr.py — 公共 skills/_shared 的百炼同步 Flash ASR 后端。
 
 业务空间候选链 qwen-audio-3.1-asr-flash → qwen-audio-3.0-asr-flash；
-Agent Plan 保留 qwen-audio-3.0-asr-flash。BAILIAN_ASR_MODEL 显式指定时只调用该模型。
+Agent Plan 仅支持 qwen-audio-3.0-asr-flash。BAILIAN_ASR_MODEL 显式指定时关闭模型回退，
+但不能将业务空间专用模型发送到 Agent Plan。
 
 与 volc_asr.py 返回同构：
   {ok: True, text, utterances:[{start,end,text}], words:[{start,end,text}]}
@@ -104,6 +105,8 @@ def asr_models(mode: str) -> list[str]:
     """显式模型关闭回退；默认候选链按业务空间 / Agent Plan 区分。"""
     model = os.environ.get("BAILIAN_ASR_MODEL", "").strip()
     if model:
+        if mode == "agent-plan" and model not in PLAN_ASR_MODELS:
+            raise ValueError("百炼 Agent Plan ASR 仅支持 qwen-audio-3.0-asr-flash；BAILIAN_ASR_MODEL 指定的模型不可用于此端点")
         return [model]
     return list(PLAN_ASR_MODELS if mode == "agent-plan" else WS_ASR_MODELS)
 
@@ -200,7 +203,10 @@ def bailian_asr(audio_path: str, endpoint: BailianEndpoint | None = None) -> dic
             "error": "百炼 ASR 凭据未配置：需 WORKSPACE_ID + MODELSTUDIO_API_KEY/DASHSCOPE_API_KEY"
                      "（业务空间）或 AWK_API_KEY（agent plan）",
         }
-    models = asr_models(endpoint[2])
+    try:
+        models = asr_models(endpoint[2])
+    except ValueError as exc:
+        return {"ok": False, "error_category": "model_unsupported", "error": str(exc)}
 
     try:
         data_uri, fmt, cleanups = _build_data_uri(audio_path)

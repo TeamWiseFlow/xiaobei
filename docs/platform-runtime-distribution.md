@@ -9,7 +9,7 @@ TikTok、快手、X、微博和 YouTube 五平台工具使用固定的 `xiaobei-
 安装器按下列顺序查找完整分发包：
 
 1. `XIAOBEI_PLATFORM_RUNTIME_ARCHIVE` 指定的文件。
-2. `XIAOBEI_CACHE_DIR` 下的固定文件名；未设置时为 `~/.xiaobei/cache/xiaobei-platform-backend-0.3.3.tgz`。
+2. `XIAOBEI_CACHE_DIR` 下的固定文件名；未设置时为 `~/.xiaobei/cache/xiaobei-platform-backend-0.3.6.tgz`。
 3. 技能私有安装缓存中的同名文件。
 4. 随源码、tarball 和 Docker 分发的 `platform-runtime/assets/` 同名文件。
 5. 配置锁定的小贝发布资源。
@@ -26,4 +26,6 @@ TikTok、快手、X、微博和 YouTube 五平台工具使用固定的 `xiaobei-
 
 包内 `runtime-contract.json` 定义状态目录环境变量、错误类型导出、原始响应符号与 `signingMode: relay`。适配代码读取该协议，不在公开配置中绑定底层实现名称。版本或签名模式不匹配时拒绝加载，不回退旧本地签名包。依赖只保留传输、协议、配置、schema 与二维码编码，不安装视觉识别或 ONNX；图片转码复用统一 ffmpeg/ffprobe。
 
-五平台计算接口为 `POST /api/v1/sign/platforms/v1`，使用既有 `X-OFB-Key`。环境复用 `OFB_KEY` 与 `RELAY_BASE_URL`；签名输入与结果只在请求周期内处理，不落盘、不记录正文。平台 HTTP 始终从客户端发出。快手验证码求解与 YouTube BotGuard 未开放，Relay 没有对应操作。发布客户端前先部署兼容签名服务及私有材料，再准备锁定运行包资源；仅本机离线验收不能代表生产已部署。
+五平台计算接口为 `POST /api/v1/sign/platforms/v1`，使用既有 `X-OFB-Key`。环境复用 `OFB_KEY` 与 `RELAY_BASE_URL`；签名输入与结果只在请求周期内处理，不落盘、不记录正文。平台 HTTP 始终从客户端发出。快手验证码自动求解未开放。YouTube Studio 发布与删除通过现有 Xiaobei Browser 执行 Google 网页环境校验；Relay 不承接该流程，账号鉴权继续使用原计算接口，无需新增服务端操作。人工验证码、重新输入密码均交用户处理。发布客户端前先准备兼容签名服务与锁定运行包资源；仅本机离线验收不能代表生产已部署或真实 Google 验证已通过。
+
+YouTube 发布不新增浏览器或 npm 依赖，使用 Xiaobei Browser 既有 session、lease 和原 YouTube profile。账号导出的 profile/指纹/UA 与浏览器须一致；旧身份缺失或现有窗口占用时停止，不建立新身份承接旧会话，不关闭他人窗口。API 与发布页面使用相同出口及导出 UA。任务执行预算为 30 分钟；退出时关闭本任务启动的 session，保留原 profile 和登录态。该适配尚待实号验证，不回退新浏览器或自动切换出口。发布收据区分提交前失败、结果未知和已创建但元数据未完成；创建请求或删除请求结果未知时不自动重试。

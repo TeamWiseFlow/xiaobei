@@ -61,7 +61,7 @@ DNA 是**从一批作品样本提取并聚合出的内容生产规则集**：图
 ## 数据与记录
 
 - 发布记录统一走 `published-track`（入库时传 `--account`；`dna_id` 经作品目录 `dna-meta.json` 自动关联）
-- DNA 表现评估的引擎是 `content-calibrator`（触发、基线归一化、趋势、报告结构）；**xhs 的全部复盘工作（heartbeat 按量触发 + 用户临时发起）统一走 Review Workflow**，由它调用上述技能并用小红书归因方法分析。评估报告落 `xhs/dna/<dna-id>/evals/`，建议经用户逐条确认后走 Style DNA Workflow 回写 DNA
+- DNA 定量表现评估使用 `content-calibrator`（触发、基线归一化、趋势、报告结构）与 `published-track`，统一走 Review Workflow，以小红书归因方法分析。评估报告落 `xhs/dna/<dna-id>/evals/`，建议经用户逐条确认后走 Style DNA Workflow 回写 DNA。仅做样本拆解与共性归纳时，按 `content-calibrator` 的内容证据与分维度聚合参考执行，不触发评估标记；正式建/改 DNA 仍走 Style DNA Workflow。
 - 平台级数据（受众画像、对标记录、平台状态）存平台运营文件夹 `xhs/calibration/`
 - 平台运营文件夹 `xhs/` 统一存放运营产出物、知识、经验和记录表格（如 `xhs/ref/` 参考材料、`xhs/outputs/` 对外发布作品）；与 `xhs/dna/`、`xhs/calibration/` 等结构化数据目录分开，不混放
 - 数据是用来指导下一轮改进的，不是为了凑数字——每次复盘必须有明确的下一步动作

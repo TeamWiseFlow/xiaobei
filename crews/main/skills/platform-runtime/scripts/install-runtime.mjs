@@ -148,6 +148,7 @@ export function probeRuntime(directory) {
     `import {createRequire} from 'node:module';`,
     `import {pathToFileURL} from 'node:url';`,
     ...profile.platforms.map(id => `await import(${JSON.stringify(pathToFileURL(join(packageDir, 'dist/platforms', id, 'web/commands.js')).href)});`),
+    `await import(${JSON.stringify(pathToFileURL(join(packageDir, 'dist/platforms/youtube/web/publish.js')).href)});`,
     `const require = createRequire(${JSON.stringify(pathToFileURL(join(packageDir, 'package.json')).href)});`,
     `if (!(await require('qrcode').toDataURL('runtime-install-check')).startsWith('data:image/png;')) throw new Error('QR encoder unavailable');`,
     `const {createTransport} = await import(pathToFileURL(require.resolve('wreq-js')).href);`,

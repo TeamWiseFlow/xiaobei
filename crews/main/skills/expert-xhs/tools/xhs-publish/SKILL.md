@@ -1,6 +1,6 @@
 ---
 name: xhs-publish
-description: 通过 Creator 本地 HTTP 会话发布小红书图文和视频笔记，并管理 Creator 扫码登录。
+description: 通过 Creator 本地 HTTP 会话发布小红书图文和视频笔记，管理扫码登录并只读核对已提交作品。
 ---
 
 # 小红书发布
@@ -11,8 +11,8 @@ description: 通过 Creator 本地 HTTP 会话发布小红书图文和视频笔�
 
 1. 发布前运行 `xhs-publish check`。退出码 0 表示有效；2 表示缺少会话或明确认证失效；1 表示接口或环境故障，先排查。
 2. 仅在需要重新登录时运行 `xhs-publish login`。在受管 `exec` 中设置 `background=true`、`timeoutSeconds=480`，用 `process log` / `process poll` 读取当前执行会话输出。二维码准备最多等待 90 秒，登录任务最多运行 7 分钟；命令输出 `awaiting_scan` 和 `qr_path` 后仍会运行到成功或失败。不要使用 shell `&`、`nohup` 或 `setsid`，不要并发启动多个登录。
-3. 使用当前会话的图片发送工具，把 `qr_path` 指向的 PNG 作为图片发给用户，然后**停止业务操作并等待用户回复已扫码/已确认，同时保持原登录执行会话运行**。二维码路径按任务生成，不猜测固定文件名。脚本只生成图片，不代发飞书或微信消息。不要仅发路径给远程用户，也不要把登录二维码发给其他人。
-4. 用户确认后另行运行 `xhs-publish login-confirm`。退出码 0 且 `ok: true` 才算登录成功；`LOGIN_PENDING` 仅表示后台任务存活且尚未取得最终结果，不能据此断言用户没有扫码或确认。进程退出、原命令结束、任务超时或状态损坏会返回具体错误；不要继续展示旧码或查询已失败的任务。失败后按原授权重新运行 `login` 并发送新图片。登录成功后会话原子落盘；旧会话只有新登录验过且仍属于当前有效任务时才替换。
+3. 使用当前会话的图片发送工具，把 `qr_path` 指向的 PNG 作为图片发给用户，然后**停止业务操作并等待用户回复已扫码/已确认，同时保持原登录执行会话运行**。工具在后台直接原子保存清晰 PNG，无需桌面看图器、手工放大或补写取码脚本。二维码路径按任务生成，不猜测固定文件名。脚本只生成图片，不代发飞书或微信消息。不要仅发路径给远程用户，也不要把登录二维码发给其他人。
+4. 用户确认后另行运行 `xhs-publish login-confirm`，默认最多等 30 秒；需要更长等待可用 `xhs-publish login-confirm --wait 60`，范围 0–120 秒，0 为立即查询，不延长原任务期限。退出码 0 且 `ok: true` 才算登录成功；`LOGIN_PENDING` 仅表示后台任务存活且尚未取得最终结果，保留原执行会话，再用 `login-confirm` 查询，不能据此断言用户没有扫码、重新发码或启动另一套登录。进程退出、原命令结束、任务超时或状态损坏会返回具体错误；不要继续展示旧码或查询已失败的任务。失败后按原授权重新运行 `login` 并发送新图片。登录成功后会话原子落盘；旧会话只有新登录验过且仍属于当前有效任务时才替换。
 
 二维码图片是短期临时文件，登录结束会删除；每个任务单独管理自己的图片。后台日志在 `~/.openclaw/logs/xhs-creator-login.log`；不向用户转发日志。`xhs-publish check` 使用签名 `user/info` 验证，不反复扫码排查非认证错误。查看登录帮助用 `xhs-publish login --help`；帮助和未知选项均不发起登录。Creator 若要求额外安全验证，保留原始提示并暂停业务，不调用 `xhs-hunter verify-*` 续接独立的 Creator 任务，不循环扫码或重复发布。
 
@@ -51,11 +51,21 @@ xhs-publish --mode video --title "标题" --body @/绝对路径/body.txt --video
 
 回执中的 `attempt_id` 关联本次调用，`stage`、`submission_attempted`、`media_uploaded` 用于交接，不用“发生异常”推断是否发布。`TITLE_INVALID` 等本地参数错误尚未上传或提交，按既有认可范围修正即可；只有内容、账号或可见性超出原授权时才补充确认。
 
-发布 Workflow 负责判断内容是否需要 AI 声明，并在调用发布命令时传入 `--ai-declaration`。
+发布 Workflow 负责判断内容是否需要 AI 声明，并在调用发布命令时传入 `--ai-declaration`。明确属于本人原创且需要平台原创标记时，加 `--original`；不要默认所有素材原创。原创声明和 AI 声明独立，可同时指定。缺少创作者身份时工具在上传前停止，按创作者端登录说明处理。
 
 视频转码与笔记提交分别判断：`readiness.state:ready` 表示查询返回就绪证据；Creator 会话缺少 www 查询认证时允许服务端异步转码提交，但返回 `readiness_unknown/auth_unavailable`。网络、服务错误、空数据和持续 pending 不按 ready 处理，提交前停止并返回 `VIDEO_READINESS_UNCONFIRMED`、`submission_attempted:false`。`accepted:true` 与作品 ID 只证明平台接受，`public`/`playable:null` 仍需核实；不要因可播放未知自动重发。
 
-`auth_unavailable` 表示转码查询需要的 PC 网页认证不可用，不据此要求重新登录 Creator，也不拼接采集端 Cookie。已接受的笔记先用 `xhs-engagement list` 按真实作品 ID 只读核对本人列表；列表可能滞后，其存在本身也不足以确认公开可见或可播放。把原作品链接交用户在 App 打开核实，明确记录核实范围；没有公开或播放证据时继续保留未知，不自动重发或修改可见性。
+提交成功且拿到 ID 后，工具自动用同一 Creator 会话按精确作品 ID 查询最新一页，最多 3 次，间隔 3 秒，查询 HTTP 超时不超过 5 秒；总轮询预算 20 秒，签名前置等待也计入预算，不再启动超预算的后续查询。回执 `verification` 保留方法、次数、耗时和 `observed` 中实际返回的状态、权限提示、浏览数、视频时长、封面是否存在；不下载封面。`state:listed` 只证明当前账号列表中有该作品；`not_observed` 表示有限查询未找到，`query_failed` / `invalid_response` / `ambiguous_response` 表示未取得可靠结果。查询错误立即停止本轮自查，均不改变原来的 `accepted:true`、作品 ID 和提交成功结果。保留该结构到发布回执，入库备注如需引用，只记录实际观测范围。
+
+稍后需要复查时直接运行：
+
+```bash
+xhs-publish verify --note-id 实际作品ID
+```
+
+此命令只读本人列表，不发布、不改可见性、不自动切换账号。它不恢复缺失 ID；缺少 ID 时仍按下节核查。列表中的 `tab_status` / `permission_code` 原值、封面、时长、浏览数均不自动换算成公开或可播放，因此 `public` / `playable` 保留 `null`；私密作品也不会因出现在列表中被报为公开。
+
+`auth_unavailable` 表示转码查询需要的 PC 网页认证不可用，不据此要求重新登录 Creator，也不拼接采集端 Cookie。列表查询独立完成，不依赖转码查询认证。交付原作品链接并明确机器核实范围；用户需要确认公开可见或可播放时再在 App 核实，没有证据时保留未知，不自动重发或修改可见性。不要由执行智能体临时调用内部 Python、导入会话或造备用取码/查列表脚本；标准入口仍失败时保留错误码和回执，交技术维护处理。
 
 对用户报告时先说明平台已接受和真实作品链接，再将 `auth_unavailable` 解释为“工具未能查询转码状态”，不称为发布失败或发布登录失效。用户已经明确确认发布成功时，按用户确认结案并报告成功，不重复要求打开 App 或再次确认；机器未核实的 `public` / `playable` 字段不自动改成 true。
 

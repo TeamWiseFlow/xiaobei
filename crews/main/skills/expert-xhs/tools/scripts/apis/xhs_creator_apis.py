@@ -17,6 +17,7 @@ from xhs_utils.xhs_creator.params import (
     generate_request_params,
     splice_str,
 )
+from xhs_utils.relay_transport import xhs_actor
 from xhs_utils.xhs_creator_util import (
     get_fileIds_params,
     get_loc_data,
@@ -171,6 +172,7 @@ class XHS_Creator_Apis:
     def _proxies(self, proxies=None):
         return proxies if proxies is not None else self.auth.proxies
 
+    @xhs_actor
     def _request_params(
         self,
         api,
@@ -277,6 +279,12 @@ class XHS_Creator_Apis:
             )
             res_json = response.json()
             success = bool(res_json.get('success'))
+            data = res_json.get('data') if success else None
+            uid = (data.get('userId') or data.get('user_id')) if isinstance(data, dict) else None
+            if isinstance(uid, (str, int)) and not isinstance(uid, bool) and uid:
+                self.auth.user_id = str(uid)
+            elif not success:
+                self.auth.user_id = ''
             msg = res_json.get('msg') or ('成功' if success else '登录态无效')
         except Exception as error:
             success, msg = False, _log_api_error(error)
@@ -434,6 +442,7 @@ class XHS_Creator_Apis:
         """``get_fileIds`` 的 PEP 8 别名。"""
         return self.get_fileIds(media_type, proxies=proxies)
 
+    @xhs_actor
     def upload_media(self, path_or_file, media_type, proxies=None):
         res = {
             "fileIds": '',
@@ -541,6 +550,7 @@ class XHS_Creator_Apis:
                         'kind': 'network_error' if http_status is None else 'invalid_response'}}
         return success, msg, res_json
 
+    @xhs_actor
     def encryption(self, file_id, proxies=None):
         res_json = None
         success, msg = False, ''
@@ -572,6 +582,7 @@ class XHS_Creator_Apis:
             success, msg = False, _log_api_error(error)
         return success, msg, res_json
 
+    @xhs_actor
     def post_note(self, noteInfo, proxies=None):
         """发布图文或视频笔记；登录和签名参数由 ``self.auth`` 自动提供。"""
         progress = new_submission()
@@ -597,6 +608,13 @@ class XHS_Creator_Apis:
         privacy_type = noteInfo.get('type', 1)
         media_type = noteInfo.get('media_type', 'image')
         readiness = None
+        creator_id = ''
+        if noteInfo.get('original_declaration'):
+            creator_id = self.auth.cookie_map.get('x-user-id-creator.xiaohongshu.com', '')
+            if postTime is not None:
+                raise NoteSubmissionError('ORIGINAL_SCHEDULE_UNSUPPORTED', '原创声明不支持定时发布', progress)
+            if not creator_id:
+                raise NoteSubmissionError('CREATOR_ID_REQUIRED', '原创声明缺少创作者身份，请重新登录创作者端', progress)
 
         # Resolve every topic before expensive uploads. Never silently drop a
         # user's tag, and never classify a topic miss as a possible note POST.
@@ -719,6 +737,15 @@ class XHS_Creator_Apis:
         # post_loc 键；发空对象 {} 会被服务端以 参数错误(result=-9059) 打回。
         if not post_loc:
             data['common'].pop('post_loc', None)
+
+        if noteInfo.get('original_declaration'):
+            binds = json.loads(data['common']['business_binds'])
+            relations = binds.setdefault('optionRelationList', [])
+            relations.append({'type': 'ORIGINAL_STATEMENT', 'relationList': [
+                {'bizType': 'ORIGINAL_STATEMENT', 'bizId': creator_id, 'extraInfo': '{}'}]})
+            binds['coProduceBind'] = {'enable': True}
+            binds['noteCopyBind'] = {'copyable': True}
+            data['common']['business_binds'] = json.dumps(binds, ensure_ascii=False, separators=(',', ':'))
 
         # Creator publish UI stores the selected declaration inside the JSON
         # string business_binds. "笔记含AI合成内容" is userDeclarationBind.origin=2.
@@ -904,7 +931,7 @@ class XHS_Creator_Apis:
     #         notes += res_json['data']['note_infos']
     #     return True, '成功', notes
 
-    def get_posted_notes_page(self, page=0, tab=0, proxies=None):
+    def get_posted_notes_page(self, page=0, tab=0, proxies=None, *, timeout=REQUEST_TIMEOUT):
         """获取 Creator 笔记管理页的一页已发布作品。
 
         当前页面首请求固定传 ``page=0``；响应 ``data.page`` 是下一页游标，
@@ -941,7 +968,7 @@ class XHS_Creator_Apis:
                 self.base_url + splice_api,
                 headers=wire_headers,
                 proxies=self._proxies(proxies),
-                timeout=REQUEST_TIMEOUT,
+                timeout=timeout,
             )
             res_json = response.json()
             success = bool(res_json.get('success'))

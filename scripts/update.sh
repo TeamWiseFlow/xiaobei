@@ -386,6 +386,8 @@ echo "  ✅ UI build complete"
 
 # Converge the pinned channel and its native capability consent before Doctor
 # and daemon activation; an old installation may predate this host contract.
+echo "🧭 Migrating legacy configuration before channel installation..."
+node "$PROJECT_ROOT/scripts/migrate-openclaw-config.mjs" --config "$OPENCLAW_CONFIG_PATH" --write
 install_weixin_channel
 
 # Finalize with the new host; pre-build apply-addons deliberately defers this.

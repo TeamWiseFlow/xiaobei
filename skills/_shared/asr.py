@@ -9,7 +9,7 @@
   2. 百炼业务空间 —— WORKSPACE_ID + MODELSTUDIO_API_KEY/DASHSCOPE_API_KEY
      模型候选 qwen-audio-3.1-asr-flash → qwen-audio-3.0-asr-flash
   3. 百炼 agent plan —— AWK_API_KEY（token-plan 端点）
-     模型 qwen-audio-3.0-asr-flash；BAILIAN_ASR_MODEL 可显式固定百炼模型
+     仅支持 qwen-audio-3.0-asr-flash；BAILIAN_ASR_MODEL 显式固定时仍须符合端点限制
 
 按序尝试有凭据的供应商：某家调用失败（网络/配额/接口错误）自动落到下一家；
 全部失败时 error 汇总各家原因。所有凭据都未配置时 error 含

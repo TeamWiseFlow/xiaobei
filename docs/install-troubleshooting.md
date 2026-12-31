@@ -43,13 +43,40 @@ WSL 使用 WSL 内的 Linux 入口，不把 Windows 原生安装与 WSL 路径�
 | 安装技能依赖时 `ui-demo` 报私有 `playwright-core` 依赖 | 已删除的旧 `package.json` 残留；当前 `ui-demo` 不再有该文件 | 按下方步骤备份整个程序目录后重装，不补装私有 Playwright |
 | `pnpm build` 报 `tsc: error TS2307: Cannot find module '...'` | patch 未应用或应用不完整 | `cd ~/xiaobei && bash scripts/apply-addons.sh --force` 重跑 patches |
 | gateway 启动报 `EADDRINUSE 0.0.0.0:18789` | 端口被占（旧 gateway 没退干净） | `lsof -i :18789` 找进程，`kill -9 <pid>`；或改 `~/xiaobei/openclaw/package.json` 的 gateway 默认端口 |
-| gateway 启动报 `OPENCLAW_GATEWAY_TOKEN missing` | 首次启动未生成 token | `cd ~/xiaobei/openclaw && pnpm openclaw gateway install --force` 重装会生成；或手动设 env |
+| gateway 启动报 `OPENCLAW_GATEWAY_TOKEN missing` 或 `gateway auth token is blank` | 首次启动未生成 token | Windows 新版安装包会自动补齐，保留已有 token；旧包可使用已安装 CLI 执行 `doctor --fix --generate-gateway-token` |
 | camoufox-cli install 卡在 Firefox 下载（557MB） | 网慢 | 等即可；卡半小时以上重跑 `camoufox-cli install`（幂等） |
+| GitHub 资源下载超时、403/5xx，或版本 API 返回 HTML | 当前网络或代理未能正常转发目标资源 | 按下方“GitHub 代理下载失败或切换备选”手动改用 `https://gh-proxy.org/` 后重跑；版本解析失败可选择 AtomGit 入口或指定 `XIAOBEI_TAG` |
 | WSL2 下浏览器无头报 `DISPLAY not set` | install.sh 的 WSL 棵测没生效 | 手动 `export DISPLAY=:0 WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir`，重启 gateway |
 | agent 跑任务报 `skill script not executable` | setup-crew.sh 的 chmod 段被跳过 | `cd ~/xiaobei && bash scripts/setup-crew.sh` 重跑（幂等） |
 | agent 报 `escaped skill path` warning | skill 软链 target 未在 `skills.load.allowSymlinkTargets` | `cd ~/xiaobei && bash scripts/apply-addons.sh` 重跑（setup-crew.sh 会注入） |
 
 ## 分段排障
+
+### GitHub 代理下载失败或切换备选
+
+国内安装入口从 AtomGit 下载脚本和主程序，浏览器等第三方 GitHub 资源仍需单独配置下载代理。现有安装示例使用 `https://ghfast.top/`；该线路失败时，可在当前终端手动选择备选 `https://gh-proxy.org/`：
+
+```bash
+# macOS / Linux
+export XIAOBEI_GITHUB_PROXY="https://gh-proxy.org/"
+```
+
+```powershell
+# Windows PowerShell
+$env:XIAOBEI_GITHUB_PROXY="https://gh-proxy.org/"
+```
+
+设置后，在同一终端重跑原安装或升级命令；已有下载缓存仍按原校验规则复用。脚本不内置默认代理、不自动切换服务，新终端需重新设置。该变量是 GitHub URL 的 HTTPS 前缀，不是系统 HTTP/HTTPS 代理地址；AtomGit、系统包管理器和其他非 GitHub 来源保持各自线路。完整范围见[安装脚本说明](../scripts/README.md#github-下载代理)。
+
+若失败发生在“解析最新版本”，并出现 API 不受支持、HTML 响应或 JSON 解析错误，优先使用 AtomGit 安装入口；需要继续使用 GitHub 入口时，设置 `XIAOBEI_TAG` 为所需版本后重跑。远程安装脚本自身的下载发生在脚本运行前，GitHub 入口的外层 `curl` / `irm` 也需显式加代理前缀。
+
+2026-12-29 本机验证过 `gh-proxy.org` 的 Raw 文件和公开 GitHub API 小请求，均返回 HTTP 200；Release 大文件、断点续传和不同地区网络仍需现场确认。[服务文档](https://gh-proxy.com/docs/github-accelerator)给出的支持范围不等于本项目已逐项验收。`.org` 后缀不提供服务可靠性认证，不能据此判断优于 `.top`；[注册局允许任何人注册 `.org`](https://pir.org/for-orgs/faq/)。资源校验失败时保留校验要求，按报错定位具体资源并重新下载，不通过关闭 SHA-256 校验继续安装。
+
+### Windows 插件路径中的斜杠
+
+`plugins.load.paths` 中的 `C:/Users/.../awada` 和 `C:\\Users\\...\\browser` 都是有效的 Windows 绝对路径。JSON 中的 `\\` 解码为单个反斜杠；模板展开和原生路径处理可以产生不同的书写形式，不需要手动统一。遇到 `plugin path not found` 时检查目录是否实际存在，不按斜杠形式判断故障。
+
+Windows 自动补 token、便携 Git/FFmpeg 回退和统一环境文件校验需要使用包含对应 helper 的新版 tarball；只更新远程 PowerShell 入口不能补齐旧包内缺少的文件。
 
 ### 更新安装脚本与复用旧 tarball
 
@@ -321,7 +348,7 @@ pnpm openclaw onboard --skip-channels --skip-skills --skip-bootstrap --skip-heal
 
 ---
 
-🎉 xiaobei 项目目前提供 **VIP Club**（售价 **168 元/年**），权益包括：
+🎉 xiaobei 项目提供 **VIP Club**（随 5.8.4 版本发布，价格调整为 **188 元/年**），权益包括：
 
 - **付费知识库**：包含《手把手从零开始安装教程》、《安装之后三分钟上手指南》、《Openclaw 自定义配置全案教程》、《Windows 下安装 WSL2 无脑教程》以及各种最佳实践分享
 - **vip 微信交流群**，共同探讨交流各种自动化获客玩法，搞钱路上不孤单

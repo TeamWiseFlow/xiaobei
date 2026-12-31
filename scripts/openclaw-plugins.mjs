@@ -20,8 +20,17 @@ function readPluginProfile(profileFile) {
   return { plugins, selected: new Set([...plugins, ...buildSupport]), buildPrerequisites };
 }
 
+export function removeRetiredTokenjuiceScope(config) {
+  const entry = config.plugins?.entries?.tokenjuice;
+  // The retired crew-scope patch owned agentIds; the native plugin rejects it.
+  if (!entry?.config || !Object.hasOwn(entry.config, "agentIds")) return false;
+  delete entry.config.agentIds;
+  if (Object.keys(entry.config).length === 0) delete entry.config;
+  return true;
+}
+
 export function applyBundledPluginDefaults(config, template) {
-  let changed = false;
+  let changed = removeRetiredTokenjuiceScope(config);
   for (const id of readPluginProfile(profilePath).plugins) {
     const defaults = template.plugins?.entries?.[id];
     if (!defaults) continue;

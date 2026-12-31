@@ -1,6 +1,6 @@
 ---
 name: douyin-im
-description: 抖音 API 私信会话、文本/媒体/分享卡片发送、实时消息监听及指定消息回复；发送状态可查询。
+description: 抖音 API 私信会话快照、历史读取与增量导出、文本/媒体/分享卡片发送、实时消息监听及指定消息回复；发送状态可查询。
 ---
 
 # 抖音私信
@@ -57,4 +57,19 @@ douyin-im send --conversation-file /受控目录/会话.json --text "已授权�
 
 会话文件保存在 `~/.openclaw/douyin-im/`，权限 0600。旧会话在使用前重新取票据，不依赖旧票据继续发送。遇到登录失效、风控、身份令牌拒绝或媒体错误即停止，按 `douyin-hunter` 的 `douyin-login` 指导处理；不自动开启新登录。
 
-平台完整会话列表、离线历史补拉、私信未读数、主动标记已读、撤回、删除及全自动回复未实现。监听仅处理实时推送；二进制业务回执无法确认时记录 `unknown`。不得用浏览器补造这些能力。
+## 会话快照和历史导出
+
+用户要求读取或整理已有私信时，使用以下只读命令，不创建会话、不发送消息、不标记已读：
+
+```bash
+douyin-im list --limit 20
+douyin-im history --to-user-id 真实数字UID --count 50
+douyin-im export --to-user-id 真实数字UID --output /受控目录/history.json --mode sync --max-pages 10
+douyin-im export --to-user-id 真实数字UID --output /受控目录/history.json --mode backfill --max-pages 10 --days 30
+```
+
+`--to-user-id` 由脚本内部查询并选定会话，不要求手工拼票据。会话不在初始快照时明确停止，不为读取创建新会话。已有本工具保存的私聊会话文件可直接改传 `--conversation-file /受控目录/会话.json`，由脚本核对账号并读取定位信息。`list` 的 `scope=initial_snapshot`、`complete=false`，不能当作无限完整会话列表。用户直接提供明确会话 ID/短 ID 时，可用 `--conversation-id ID --short-id 数字短ID`；群聊同时指定 `--conversation-type 2`。
+
+`history` 读取一页，`--count` 1–50，游标保留为字符串。持续导出使用 `export`，脚本自动分页、合并、去重、排序并保存账号绑定的 0600 JSON。`sync` 同步新增，`backfill` 从已保存游标补齐更早历史；每次 `--max-pages` 1–20。达到上限时保留游标，只有 `complete=true` 才表示已补完旧历史且没有待续的新增同步窗口。`sync_cursor` 非空时下次 `sync` 先完成未结束的同步窗口。`--days` 另存最近天数的派生文件，原历史仍保留。账号变化、游标停滞或错误响应时停止，不串用其他账号的历史文件。
+
+私信未读数、主动标记已读、撤回、删除及全自动回复未实现。监听只处理实时推送；二进制发送回执无法确认时仍记录 `unknown`。不得用浏览器补造这些能力。
