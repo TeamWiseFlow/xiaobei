@@ -75,6 +75,7 @@ def python_runtime_text(content: str, runtime: str) -> str:
 
 - `python` / `python3` 默认使用：`{runtime}`；临时脚本直接用 `python3 /绝对路径/script.py`，无需激活环境。
 - 优先使用该环境已有依赖；不要自行下载另一套 Python 或向共享 venv 临时安装、升级依赖。
+- 本地 HTML 导出 PDF / 长图使用 `browser-guide render-html`，参数先读 `browser-guide`。浏览器驱动由 Node 共用项目预装 Chromium；不要导入 Python `playwright`、临时下载浏览器或回退系统 Chrome。
 - 确需独立依赖的临时任务 spawn IT Engineer 使用同一自管解释器准备任务环境；Python 子进程使用 `sys.executable`。"""
     block = block.replace("\n", newline)
     pattern = (r"^<!-- xiaobei-python-runtime:start -->[ \t]*\r?\n.*?"

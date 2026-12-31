@@ -75,9 +75,11 @@ FRAME_POSITIONS_PCT = [0.0, 25.0, 50.0, 75.0, 100.0]
 
 # Black frame threshold — luma mean below this → "black". 对齐 check.py 的 0.02，可调。
 BLACK_LUMA_THRESHOLD = 0.02
-# Audio thresholds — 声画同出模式下 BGM+旁白正常电平 -25~-10 dB，过静/过响都硬伤
+# Sample peak is a headroom check, not integrated loudness or proof of distortion.
 AUDIO_SILENT_THRESHOLD_DB = -60.0
-AUDIO_CLIPPING_THRESHOLD_DB = -1.0
+AUDIO_HEADROOM_LIMIT_DB = -1.0
+AUDIO_HEADROOM_WARNING_DB = -1.3
+AUDIO_CLIPPING_THRESHOLD_DB = 0.0
 
 # Duration tolerance — 拼接允许 ±5% 偏差
 DURATION_TOLERANCE_PCT = 5.0
@@ -210,40 +212,42 @@ def check_audio_timeline(video_stream: dict, audio_stream: dict | None) -> dict:
             "detail": f"audio/video start gap {start_gap:.3f}s, end gap {end_gap:.3f}s"}
 
 def analyze_audio(video: str, has_audio: bool) -> dict:
-    """Use ffmpeg volumedetect filter. Returns {mean_db, max_db, silent, clipping, absent}."""
+    """Measure decoded samples without volumedetect's 0.1 dB rounding/16-bit conversion."""
+    result = {"absent": not has_audio, "silent": None, "clipping": None,
+              "mean_db": None, "max_db": None, "headroom_insufficient": None,
+              "headroom_low": None, "status": "absent" if not has_audio else "error"}
     if not has_audio:
-        return {"absent": True, "silent": None, "clipping": None, "mean_db": None, "max_db": None}
+        return result
 
     rc, _, err = run([
         "ffmpeg", "-v", "info", "-i", video,
-        "-af", "volumedetect",
+        "-map", "0:a:0", "-vn", "-sn", "-dn",
+        "-af", "astats=reset=0:measure_perchannel=none:"
+               "measure_overall=RMS_level+Peak_level+Number_of_samples+Number_of_NaNs+Number_of_Infs",
         "-f", "null", "-",
     ], timeout=60)
-
-    mean_db: float | None = None
-    max_db: float | None = None
+    stats = {}
     for line in err.splitlines():
-        if "mean_volume:" in line:
+        match = re.search(r"(RMS level dB|Peak level dB|Number of samples|Number of NaNs|Number of Infs):\s*(\S+)", line)
+        if match:
             try:
-                mean_db = float(line.split("mean_volume:")[-1].strip().rstrip(" dB"))
-            except (IndexError, ValueError):
+                stats[match[1]] = float(match[2])
+            except ValueError:
                 pass
-        elif "max_volume:" in line:
-            try:
-                max_db = float(line.split("max_volume:")[-1].strip().rstrip(" dB"))
-            except (IndexError, ValueError):
-                pass
-
-    silent = mean_db is not None and mean_db < AUDIO_SILENT_THRESHOLD_DB
-    clipping = max_db is not None and max_db >= AUDIO_CLIPPING_THRESHOLD_DB
-
-    return {
-        "absent": False,
-        "mean_db": round(mean_db, 2) if mean_db is not None else None,
-        "max_db": round(max_db, 2) if max_db is not None else None,
-        "silent": silent,
-        "clipping": clipping,
-    }
+    mean_db, max_db = stats.get("RMS level dB"), stats.get("Peak level dB")
+    if (rc != 0 or not stats.get("Number of samples", 0) > 0
+            or mean_db is None or max_db is None
+            or any(math.isnan(value) or value == math.inf for value in (mean_db, max_db))
+            or stats.get("Number of NaNs", 0) or stats.get("Number of Infs", 0)):
+        return {**result, "error": "decoded audio level measurement failed or contained invalid samples"}
+    # Compare before rounding. A peak just below -1.0 must not become a failure.
+    return {**result, "status": "measured",
+            "mean_db": round(mean_db, 6) if math.isfinite(mean_db) else None,
+            "max_db": round(max_db, 6) if math.isfinite(max_db) else None,
+            "silent": mean_db < AUDIO_SILENT_THRESHOLD_DB,
+            "clipping": max_db >= AUDIO_CLIPPING_THRESHOLD_DB,
+            "headroom_insufficient": max_db > AUDIO_HEADROOM_LIMIT_DB + 1e-6,
+            "headroom_low": max_db > AUDIO_HEADROOM_WARNING_DB + 1e-6}
 
 
 # ── Resolution uniformity vs segments ───────────────────────────────────────
@@ -387,14 +391,26 @@ def review(project_dir: Path, video: Path, target_duration: float | None,
     if audio.get("absent"):
         # 声画同出模式下无声是硬伤；Stock Footage + --no-audio 模式下正常 — 软警告
         verdict["warnings"].append("audio_absent: no audio track (verify against pipeline mode)")
+    elif audio.get("status") != "measured":
+        verdict["critical"].append("audio_measurement_failed: " + audio["error"])
     else:
         if audio.get("silent"):
             verdict["critical"].append(
-                f"audio_silent: mean_db={audio['mean_db']} below {-AUDIO_SILENT_THRESHOLD_DB}dB — silent audio"
+                f"audio_silent: mean_db={audio['mean_db']} below {AUDIO_SILENT_THRESHOLD_DB}dBFS — silent audio"
             )
         if audio.get("clipping"):
             verdict["critical"].append(
-                f"audio_clipping: max_db={audio['max_db']} above {AUDIO_CLIPPING_THRESHOLD_DB}dB — clipping"
+                f"audio_clipping_risk: decoded sample peak={audio['max_db']}dBFS reaches full scale; inspect distortion"
+            )
+        elif audio.get("headroom_insufficient"):
+            verdict["critical"].append(
+                f"audio_headroom_insufficient: sample peak={audio['max_db']}dBFS exceeds {AUDIO_HEADROOM_LIMIT_DB}dBFS; "
+                "reduce gain and remeasure the encoded final file (target -1.5dBFS or lower)"
+            )
+        elif audio.get("headroom_low"):
+            verdict["warnings"].append(
+                f"audio_headroom_low: sample peak={audio['max_db']}dBFS is close to {AUDIO_HEADROOM_LIMIT_DB}dBFS; "
+                "prefer -1.5dBFS or lower to leave encoding margin"
             )
 
     # ── 4. Duration vs target ────────────────────────────────────────────
